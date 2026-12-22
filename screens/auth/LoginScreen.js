@@ -1,0 +1,216 @@
+import React, { useState } from 'react'
+import {
+  View, Text, StyleSheet, TextInput, TouchableOpacity,
+  SafeAreaView, StatusBar, Alert, KeyboardAvoidingView,
+  Platform, ScrollView,
+} from 'react-native'
+import { Ionicons } from '@expo/vector-icons'
+import { supabase } from '../../lib/supabase'
+
+export default function LoginScreen() {
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [isSignUp, setIsSignUp] = useState(false)
+  const [loading, setLoading] = useState(false)
+  const [showPassword, setShowPassword] = useState(false)
+
+  const handleAuth = async () => {
+    if (!email.trim() || !password.trim()) {
+      Alert.alert('Error', 'Please enter email and password')
+      return
+    }
+    setLoading(true)
+    try {
+      if (isSignUp) {
+        const { error } = await supabase.auth.signUp({ email, password })
+        if (error) throw error
+        Alert.alert('Success', 'Check your email to confirm your account!')
+      } else {
+        const { error } = await supabase.auth.signInWithPassword({ email, password })
+        if (error) throw error
+      }
+    } catch (error) {
+      Alert.alert('Error', error.message)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  return (
+    <SafeAreaView style={styles.safe}>
+      <StatusBar barStyle="dark-content" backgroundColor="#F7F1E8" />
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        style={{ flex: 1 }}
+      >
+        <ScrollView
+          contentContainerStyle={styles.container}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+        >
+          {/* Logo / Brand */}
+          <View style={styles.brandSection}>
+            <View style={styles.logoCircle}>
+              <Ionicons name="flame" size={40} color="#F7F1E8" />
+            </View>
+            <Text style={styles.brandName}>సత్కోశం</Text>
+            <Text style={styles.brandSub}>Satkosha</Text>
+            <Text style={styles.brandTagline}>Knowledge for Vedic Scholars</Text>
+          </View>
+
+          {/* Card */}
+          <View style={styles.card}>
+            <Text style={styles.cardTitle}>{isSignUp ? 'Create Account' : 'Welcome Back'}</Text>
+            <Text style={styles.cardSub}>
+              {isSignUp ? 'Join the Vedic scholar community' : 'Sign in to continue'}
+            </Text>
+
+            {/* Email */}
+            <Text style={styles.label}>Email</Text>
+            <View style={styles.inputBox}>
+              <Ionicons name="mail-outline" size={18} color="#999" style={styles.inputIcon} />
+              <TextInput
+                placeholder="your@email.com"
+                placeholderTextColor="#BBB"
+                style={styles.input}
+                value={email}
+                onChangeText={setEmail}
+                keyboardType="email-address"
+                autoCapitalize="none"
+                autoCorrect={false}
+              />
+            </View>
+
+            {/* Password */}
+            <Text style={styles.label}>Password</Text>
+            <View style={styles.inputBox}>
+              <Ionicons name="lock-closed-outline" size={18} color="#999" style={styles.inputIcon} />
+              <TextInput
+                placeholder="Enter password"
+                placeholderTextColor="#BBB"
+                style={styles.input}
+                value={password}
+                onChangeText={setPassword}
+                secureTextEntry={!showPassword}
+                autoCapitalize="none"
+              />
+              <TouchableOpacity onPress={() => setShowPassword(!showPassword)} style={styles.eyeBtn}>
+                <Ionicons
+                  name={showPassword ? 'eye-off-outline' : 'eye-outline'}
+                  size={18}
+                  color="#999"
+                />
+              </TouchableOpacity>
+            </View>
+
+            {/* Submit Button */}
+            <TouchableOpacity
+              style={[styles.authBtn, loading && { opacity: 0.7 }]}
+              onPress={handleAuth}
+              disabled={loading}
+            >
+              <Text style={styles.authBtnText}>
+                {loading ? 'Please wait...' : isSignUp ? 'Create Account' : 'Sign In'}
+              </Text>
+            </TouchableOpacity>
+
+            {/* Toggle Sign In / Sign Up */}
+            <TouchableOpacity
+              style={styles.toggleBtn}
+              onPress={() => setIsSignUp(!isSignUp)}
+            >
+              <Text style={styles.toggleText}>
+                {isSignUp ? 'Already have an account? ' : "Don't have an account? "}
+                <Text style={styles.toggleLink}>
+                  {isSignUp ? 'Sign In' : 'Sign Up'}
+                </Text>
+              </Text>
+            </TouchableOpacity>
+          </View>
+
+          <Text style={styles.footer}>
+            By continuing, you agree to our Terms of Service
+          </Text>
+        </ScrollView>
+      </KeyboardAvoidingView>
+    </SafeAreaView>
+  )
+}
+
+const styles = StyleSheet.create({
+  safe: { flex: 1, backgroundColor: '#F7F1E8' },
+  container: {
+    flexGrow: 1,
+    paddingHorizontal: 24,
+    paddingTop: 40,
+    paddingBottom: 40,
+    alignItems: 'center',
+  },
+  brandSection: { alignItems: 'center', marginBottom: 36 },
+  logoCircle: {
+    width: 80,
+    height: 80,
+    borderRadius: 40,
+    backgroundColor: '#B85C2E',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginBottom: 16,
+    shadowColor: '#B85C2E',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.35,
+    shadowRadius: 10,
+    elevation: 8,
+  },
+  brandName: { fontSize: 28, fontWeight: '800', color: '#2E2E2E', letterSpacing: 1 },
+  brandSub: { fontSize: 16, fontWeight: '600', color: '#B85C2E', marginTop: 2 },
+  brandTagline: { fontSize: 13, color: '#888', marginTop: 6 },
+  card: {
+    width: '100%',
+    backgroundColor: '#FFF',
+    borderRadius: 20,
+    padding: 24,
+    borderWidth: 1,
+    borderColor: '#E8D5BC',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.08,
+    shadowRadius: 12,
+    elevation: 4,
+    marginBottom: 20,
+  },
+  cardTitle: { fontSize: 22, fontWeight: '700', color: '#2E2E2E', marginBottom: 4 },
+  cardSub: { fontSize: 14, color: '#888', marginBottom: 24 },
+  label: { fontSize: 13, fontWeight: '600', color: '#555', marginBottom: 6 },
+  inputBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#F7F1E8',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#E8D5BC',
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    marginBottom: 16,
+  },
+  inputIcon: { marginRight: 10 },
+  input: { flex: 1, fontSize: 15, color: '#2E2E2E' },
+  eyeBtn: { padding: 4 },
+  authBtn: {
+    backgroundColor: '#B85C2E',
+    paddingVertical: 15,
+    borderRadius: 12,
+    alignItems: 'center',
+    marginTop: 4,
+    marginBottom: 16,
+    shadowColor: '#B85C2E',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.3,
+    shadowRadius: 8,
+    elevation: 4,
+  },
+  authBtnText: { color: '#FFF', fontSize: 16, fontWeight: '700' },
+  toggleBtn: { alignItems: 'center', paddingVertical: 4 },
+  toggleText: { fontSize: 14, color: '#888' },
+  toggleLink: { color: '#B85C2E', fontWeight: '700' },
+  footer: { fontSize: 12, color: '#BBB', textAlign: 'center' },
+})
