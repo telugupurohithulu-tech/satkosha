@@ -152,6 +152,24 @@ export default function CreateEventScreen({ navigation }) {
   const [eventDate, setEventDate] = useState(null)
   const [showTimePicker, setShowTimePicker] = useState(false)
   const [isEmergency, setIsEmergency] = useState(false)
+  const [circleCount, setCircleCount] = useState(0)
+  const [circleFirst, setCircleFirst] = useState(false)
+  const [circleMinutes, setCircleMinutes] = useState(60)
+
+  useEffect(() => {
+    const loadCircleCount = async () => {
+      const { data: { user } } = await supabase.auth.getUser()
+      if (!user) return
+      const { count } = await supabase
+        .from('trusted_circle')
+        .select('*', { count: 'exact', head: true })
+        .eq('brahma_id', user.id)
+      const n = count || 0
+      setCircleCount(n)
+      if (n > 0) setCircleFirst(true)
+    }
+    loadCircleCount()
+  }, [])
 
   // -----------------------------------------------------------------------
   // FORM STATE — Multi-Day only
@@ -467,6 +485,11 @@ export default function CreateEventScreen({ navigation }) {
         // makes sense for the urgent, single-day case.
         is_emergency: path === 'multiDay' ? false : isEmergency,
         status: 'open',
+        visibility: circleFirst && circleCount > 0 ? 'circle_only' : 'public',
+        circle_expires_at:
+          circleFirst && circleCount > 0
+            ? new Date(Date.now() + circleMinutes * 60 * 1000).toISOString()
+            : null,
       }
 
       // Save GPS coordinates when available. If the database table does
@@ -979,6 +1002,60 @@ export default function CreateEventScreen({ navigation }) {
         ) : null}
       </View>
 
+      <View style={styles.circleCard}>
+        <View style={styles.circleTopRow}>
+          <View style={styles.switchLabelGroup}>
+            <Ionicons name="star" size={18} color="#B8893C" />
+            <Text style={styles.circleTitle}>Close Circle First</Text>
+          </View>
+          <Switch
+            value={circleFirst && circleCount > 0}
+            disabled={circleCount === 0}
+            onValueChange={setCircleFirst}
+            trackColor={{ false: '#E8DED1', true: '#D9B679' }}
+            thumbColor={circleFirst && circleCount > 0 ? '#B8893C' : '#FFFDF9'}
+          />
+        </View>
+        {circleCount === 0 ? (
+          <Text style={styles.circleHint}>
+            Add trusted Rutwiks under Profile → Close Circle to notify them first before opening nearby.
+          </Text>
+        ) : circleFirst ? (
+          <>
+            <Text style={styles.circleHint}>
+              Shown to your {circleCount} Close Circle Rutwik(s) first (any distance), then opens publicly nearby after:
+            </Text>
+            <View style={styles.durationChipRow}>
+              {[
+                { label: '30m', value: 30 },
+                { label: '1h', value: 60 },
+                { label: '2h', value: 120 },
+                { label: '6h', value: 360 },
+              ].map((opt) => (
+                <TouchableOpacity
+                  key={opt.value}
+                  style={[styles.durationChip, circleMinutes === opt.value && styles.durationChipActive]}
+                  onPress={() => setCircleMinutes(opt.value)}
+                >
+                  <Text
+                    style={[
+                      styles.durationChipText,
+                      circleMinutes === opt.value && styles.durationChipTextActive,
+                    ]}
+                  >
+                    {opt.label}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+          </>
+        ) : (
+          <Text style={styles.circleHint}>
+            This event will be visible to all nearby Rutwiks immediately.
+          </Text>
+        )}
+      </View>
+
       <View style={styles.reviewActionsRow}>
         <TouchableOpacity style={styles.editBtn} onPress={goBack}>
           <Ionicons name="create-outline" size={16} color="#7A4E2D" />
@@ -1239,6 +1316,25 @@ const styles = StyleSheet.create({
   reviewRowText: { fontSize: 14, color: '#2C2C2C', fontWeight: '500' },
   reviewNotesLabel: { fontSize: 12, color: '#B8893C', fontWeight: '700', alignSelf: 'flex-start', marginBottom: 4 },
   reviewNotesText: { fontSize: 14, color: '#2C2C2C', alignSelf: 'flex-start', lineHeight: 20 },
+
+  // ---- Close Circle First card on Review step ----
+  circleCard: {
+    backgroundColor: '#FFFDF9', borderRadius: 16, borderWidth: 1, borderColor: '#E8DED1',
+    padding: 16, marginTop: 18,
+  },
+  circleTopRow: {
+    flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
+  },
+  circleTitle: { fontSize: 15, fontWeight: '700', color: '#2C2C2C' },
+  circleHint: { fontSize: 12, color: '#7A6E5D', lineHeight: 18, marginTop: 8 },
+  durationChipRow: { flexDirection: 'row', gap: 8, marginTop: 10 },
+  durationChip: {
+    flex: 1, paddingVertical: 8, borderRadius: 10, alignItems: 'center',
+    backgroundColor: '#F8F4EC', borderWidth: 1, borderColor: '#E8DED1',
+  },
+  durationChipActive: { backgroundColor: '#7A4E2D', borderColor: '#7A4E2D' },
+  durationChipText: { fontSize: 13, fontWeight: '600', color: '#7A4E2D' },
+  durationChipTextActive: { color: '#FFFDF9' },
 
   // ---- Review action buttons ----
   reviewActionsRow: { flexDirection: 'row', gap: 12, marginTop: 24 },

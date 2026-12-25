@@ -17,6 +17,7 @@ import { SafeAreaView } from 'react-native-safe-area-context'
 import { Ionicons } from '@expo/vector-icons'
 import { supabase } from '../../lib/supabase'
 import { TITLES, getLanguageLabel, getStrings } from '../../lib/i18n'
+import { showAlert } from '../../lib/alert'
 
 export default function SignUpScreen({ navigation, language }) {
   const t = getStrings(language)
@@ -25,6 +26,7 @@ export default function SignUpScreen({ navigation, language }) {
   const [firstName, setFirstName] = useState('')
   const [title, setTitle] = useState('Sharma')
   const [showTitleModal, setShowTitleModal] = useState(false)
+  const [designation, setDesignation] = useState('')
   const [gotra, setGotra] = useState('')
   const [phone, setPhone] = useState('')
   const [address, setAddress] = useState('')
@@ -32,6 +34,7 @@ export default function SignUpScreen({ navigation, language }) {
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
   const [loading, setLoading] = useState(false)
+  const [feedback, setFeedback] = useState(null) // { type: 'error' | 'success', text: string }
 
   const fullNamePreview = [surname.trim(), firstName.trim(), title]
     .filter(Boolean)
@@ -41,20 +44,25 @@ export default function SignUpScreen({ navigation, language }) {
     TITLES.find((item) => item.value === title)?.label || t.selectTitle
 
   const handleSignUp = async () => {
+    setFeedback(null)
     if (!surname.trim() || !firstName.trim()) {
-      Alert.alert('Name required', 'Please enter both your surname and name.')
+      setFeedback({ type: 'error', text: 'Please enter both your surname and name.' })
+      return
+    }
+    if (firstName.trim().length > 15) {
+      setFeedback({ type: 'error', text: 'Name (without surname/title) must be 15 letters or fewer.' })
       return
     }
     if (!phone.trim()) {
-      Alert.alert('Phone required', 'Please enter your phone number.')
+      setFeedback({ type: 'error', text: 'Please enter your phone number.' })
       return
     }
     if (!email.trim() || !password.trim()) {
-      Alert.alert('Email & password required', 'Please enter your email and password.')
+      setFeedback({ type: 'error', text: 'Please enter your email and password.' })
       return
     }
     if (password.length < 6) {
-      Alert.alert('Password too short', 'Password must be at least 6 characters.')
+      setFeedback({ type: 'error', text: 'Password must be at least 6 characters.' })
       return
     }
 
@@ -63,6 +71,7 @@ export default function SignUpScreen({ navigation, language }) {
       first_name: firstName.trim(),
       title: title || null,
       full_name: fullNamePreview || firstName.trim(),
+      designation: designation.trim() || null,
       gotra: gotra.trim() || null,
       phone: phone.trim(),
       address: address.trim() || null,
@@ -79,6 +88,16 @@ export default function SignUpScreen({ navigation, language }) {
         },
       })
       if (error) throw error
+
+      // Supabase returns 200 with an empty identities array when the email
+      // is already registered (with email confirmation enabled).
+      if (data?.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
+        setFeedback({
+          type: 'error',
+          text: 'An account with this email already exists. Please sign in instead.',
+        })
+        return
+      }
 
       // If email confirmation is disabled, we get an active session immediately
       // and can write the profiles row right away. If confirmation is enabled,
@@ -98,19 +117,22 @@ export default function SignUpScreen({ navigation, language }) {
           console.log('Initial profile save error:', profileError.message)
         }
       } else {
-        Alert.alert(
+        setFeedback({
+          type: 'success',
+          text: 'Account created! Please check your email to confirm your account, then sign in.',
+        })
+        showAlert(
           'Account created!',
           'Please check your email to confirm your account, then sign in.',
-          [{ text: 'OK', onPress: () => navigation.navigate('Login') }]
+          () => navigation.navigate('Login')
         )
       }
     } catch (error) {
       const msg = error?.message || 'Could not create account.'
-      if (msg.toLowerCase().includes('phone')) {
-        Alert.alert('Phone already in use', 'That phone number is already linked to another account.')
-      } else {
-        Alert.alert('Error', msg)
-      }
+      const friendly = msg.toLowerCase().includes('phone')
+        ? 'That phone number is already linked to another account.'
+        : msg
+      setFeedback({ type: 'error', text: friendly })
     } finally {
       setLoading(false)
     }
@@ -155,15 +177,20 @@ export default function SignUpScreen({ navigation, language }) {
               onChangeText={setSurname}
             />
 
-            {/* Name */}
-            <Text style={styles.label}>{t.name} *</Text>
+            {/* Name (max 15 letters, excluding surname & title) */}
+            <View style={styles.labelRow}>
+              <Text style={styles.label}>{t.name} *</Text>
+              <Text style={styles.charCount}>{firstName.length}/15</Text>
+            </View>
             <TextInput
               placeholder={t.namePlaceholder}
               placeholderTextColor="#B0A294"
               style={styles.input}
               value={firstName}
-              onChangeText={setFirstName}
+              onChangeText={(v) => setFirstName(v.slice(0, 15))}
+              maxLength={15}
             />
+            <Text style={styles.helperText}>{t.nameLimitHint}</Text>
 
             {/* Title Dropdown: Sharma / Shastry / Acharya */}
             <Text style={styles.label}>{t.title}</Text>
@@ -184,6 +211,16 @@ export default function SignUpScreen({ navigation, language }) {
                 <Text style={styles.previewValue}>{fullNamePreview}</Text>
               </View>
             ) : null}
+
+            {/* Designation */}
+            <Text style={styles.label}>{t.designation}</Text>
+            <TextInput
+              placeholder={t.designationPlaceholder}
+              placeholderTextColor="#B0A294"
+              style={styles.input}
+              value={designation}
+              onChangeText={setDesignation}
+            />
 
             {/* Gotra */}
             <Text style={styles.label}>{t.gotra}</Text>
@@ -257,6 +294,19 @@ export default function SignUpScreen({ navigation, language }) {
                 />
               </TouchableOpacity>
             </View>
+
+            {feedback ? (
+              <View style={[styles.feedbackBox, feedback.type === 'success' ? styles.feedbackSuccess : styles.feedbackError]}>
+                <Ionicons
+                  name={feedback.type === 'success' ? 'checkmark-circle' : 'alert-circle'}
+                  size={18}
+                  color={feedback.type === 'success' ? '#2E6B4F' : '#C0392B'}
+                />
+                <Text style={[styles.feedbackText, feedback.type === 'success' ? styles.feedbackTextSuccess : styles.feedbackTextError]}>
+                  {feedback.text}
+                </Text>
+              </View>
+            ) : null}
 
             <TouchableOpacity
               style={[styles.submitBtn, loading && { opacity: 0.7 }]}
@@ -370,6 +420,9 @@ const styles = StyleSheet.create({
   cardTitle: { fontSize: 22, fontWeight: '700', color: '#2E2E2E', marginBottom: 4 },
   cardSub: { fontSize: 14, color: '#7A6E5D', marginBottom: 20 },
   label: { fontSize: 13, fontWeight: '600', color: '#463C34', marginBottom: 6 },
+  labelRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  charCount: { fontSize: 11, color: '#8B6D50', fontWeight: '600', marginBottom: 6 },
+  helperText: { fontSize: 11, color: '#8B7F74', marginTop: -10, marginBottom: 12 },
   input: {
     backgroundColor: '#F7F1E8',
     borderRadius: 12,
@@ -423,6 +476,21 @@ const styles = StyleSheet.create({
   inputIcon: { marginRight: 10 },
   iconInput: { flex: 1, fontSize: 15, color: '#2E2E2E' },
   eyeBtn: { padding: 4 },
+  feedbackBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    marginBottom: 10,
+    borderWidth: 1,
+  },
+  feedbackError: { backgroundColor: '#FFF2F0', borderColor: '#EFCBBB' },
+  feedbackSuccess: { backgroundColor: '#EAF4EE', borderColor: '#C5DFD0' },
+  feedbackText: { flex: 1, fontSize: 13, fontWeight: '600', lineHeight: 18 },
+  feedbackTextError: { color: '#C0392B' },
+  feedbackTextSuccess: { color: '#2E6B4F' },
   submitBtn: {
     backgroundColor: '#B85C2E',
     paddingVertical: 15,

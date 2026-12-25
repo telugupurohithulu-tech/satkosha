@@ -40,6 +40,12 @@
         {
           "locationWhenInUsePermission": "Allow Satkosha to use your location to fill in the event address."
         }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Allow Satkosha to access your photos to upload your profile picture and feed images."
+        }
       ]
     ]
   }

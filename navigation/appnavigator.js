@@ -8,12 +8,13 @@ import AsyncStorage from '@react-native-async-storage/async-storage'
 
 // Import Supabase
 import { supabase } from '../lib/supabase'
-import { LANGUAGE_STORAGE_KEY } from '../lib/i18n'
+import { LANGUAGE_STORAGE_KEY, getStrings } from '../lib/i18n'
 
 // Import Screens
 import LanguageScreen from '../screens/auth/LanguageScreen'
 import SignUpScreen from '../screens/auth/SignUpScreen'
 import LoginScreen from '../screens/auth/LoginScreen'
+import ResetPasswordScreen from '../screens/auth/ResetPasswordScreen'
 import HomeScreen from '../screens/HomeScreen'
 import CommunityScreen from '../screens/community/CommunityScreen'
 import PostDetailScreen from '../screens/community/PostDetailScreen'
@@ -22,12 +23,16 @@ import EventsScreen from '../screens/events/EventsScreen'
 import CreateEventScreen from '../screens/events/CreateEventScreen'
 import EventDetailScreen from '../screens/events/EventDetailScreen'
 import ProfileScreen from '../screens/profile/ProfileScreen'
+import PublicProfileScreen from '../screens/profile/PublicProfileScreen'
+import TrustedCircleScreen from '../screens/profile/TrustedCircleScreen'
+import NotificationPreferencesScreen from '../screens/profile/NotificationPreferencesScreen'
 import NewsArticleScreen from '../screens/news/NewsArticleScreen'
 
 const Stack = createNativeStackNavigator()
 const Tab = createBottomTabNavigator()
 
-function MainTabs() {
+function MainTabs({ language }) {
+  const t = getStrings(language)
   return (
     <Tab.Navigator
       screenOptions={({ route }) => ({
@@ -52,11 +57,13 @@ function MainTabs() {
         },
       })}
     >
-      <Tab.Screen name="Home" component={HomeScreen} />
-      <Tab.Screen name="Community" component={CommunityScreen} />
-      <Tab.Screen name="Library" component={LibraryScreen} />
-      <Tab.Screen name="Events" component={EventsScreen} />
-      <Tab.Screen name="Profile" component={ProfileScreen} />
+      <Tab.Screen name="Home" component={HomeScreen} options={{ tabBarLabel: t.tabHome }} />
+      <Tab.Screen name="Community" component={CommunityScreen} options={{ tabBarLabel: t.tabCommunity }} />
+      <Tab.Screen name="Library" component={LibraryScreen} options={{ tabBarLabel: t.tabLibrary }} />
+      <Tab.Screen name="Events" component={EventsScreen} options={{ tabBarLabel: t.tabEvents }} />
+      <Tab.Screen name="Profile" options={{ tabBarLabel: t.tabProfile }}>
+        {(props) => <ProfileScreen {...props} language={language} />}
+      </Tab.Screen>
     </Tab.Navigator>
   )
 }
@@ -82,6 +89,7 @@ async function syncProfileFromMetadata(user) {
       surname: meta.surname || null,
       first_name: meta.first_name || null,
       title: meta.title || null,
+      designation: meta.designation || null,
       gotra: meta.gotra || null,
       phone: meta.phone || null,
       address: meta.address || null,
@@ -94,6 +102,18 @@ async function syncProfileFromMetadata(user) {
 export default function AppNavigator() {
   const [session, setSession] = useState(null)
   const [language, setLanguage] = useState(null) // null = not picked yet (first install)
+  const [isRecoveringPassword, setIsRecoveringPassword] = useState(() => {
+    try {
+      if (Platform.OS === 'web' && typeof window !== 'undefined' && window.location) {
+        const hash = window.location.hash || ''
+        const search = window.location.search || ''
+        return hash.includes('type=recovery') || search.includes('type=recovery')
+      }
+    } catch (_e) {
+      // Ignore URL read issues
+    }
+    return false
+  })
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
@@ -102,18 +122,27 @@ export default function AppNavigator() {
     Promise.all([
       supabase.auth.getSession(),
       AsyncStorage.getItem(LANGUAGE_STORAGE_KEY),
-    ]).then(([{ data: { session: currentSession } }, savedLang]) => {
-      if (!mounted) return
-      setSession(currentSession)
-      setLanguage(savedLang || null)
-      setLoading(false)
-      if (currentSession?.user) {
-        syncProfileFromMetadata(currentSession.user)
-      }
-    })
+    ])
+      .then(([sessionResult, savedLang]) => {
+        if (!mounted) return
+        const currentSession = sessionResult?.data?.session || null
+        setSession(currentSession)
+        setLanguage(savedLang || null)
+        setLoading(false)
+        if (currentSession?.user) {
+          syncProfileFromMetadata(currentSession.user)
+        }
+      })
+      .catch((err) => {
+        console.log('Init session error:', err?.message)
+        if (mounted) setLoading(false)
+      })
 
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, nextSession) => {
       setSession(nextSession)
+      if (event === 'PASSWORD_RECOVERY') {
+        setIsRecoveringPassword(true)
+      }
       if (event === 'SIGNED_IN' && nextSession?.user) {
         syncProfileFromMetadata(nextSession.user)
       }
@@ -128,6 +157,12 @@ export default function AppNavigator() {
   const handleSelectLanguage = async (langCode) => {
     setLanguage(langCode)
     await AsyncStorage.setItem(LANGUAGE_STORAGE_KEY, langCode)
+    if (session?.user?.id) {
+      await supabase
+        .from('profiles')
+        .update({ preferred_language: langCode })
+        .eq('id', session.user.id)
+    }
   }
 
   // Show a loading spinner while checking session and saved language
@@ -139,11 +174,18 @@ export default function AppNavigator() {
     )
   }
 
+  if (isRecoveringPassword && session) {
+    return (
+      <ResetPasswordScreen onComplete={() => setIsRecoveringPassword(false)} />
+    )
+  }
+
   return (
     <NavigationContainer>
       <Stack.Navigator
+        key={session ? 'app-stack' : 'auth-stack'}
         screenOptions={{ headerShown: false }}
-        initialRouteName={!language ? 'Language' : 'Login'}
+        initialRouteName={session ? 'Main' : !language ? 'Language' : 'Login'}
       >
         {!session ? (
           <>
@@ -165,12 +207,29 @@ export default function AppNavigator() {
           </>
         ) : (
           <>
-            <Stack.Screen name="Main" component={MainTabs} />
+            <Stack.Screen name="Main">
+              {(props) => <MainTabs {...props} language={language || 'en'} />}
+            </Stack.Screen>
             {/* Community screens */}
             <Stack.Screen name="PostDetail" component={PostDetailScreen} />
             {/* Event screens */}
             <Stack.Screen name="CreateEvent" component={CreateEventScreen} />
             <Stack.Screen name="EventDetail" component={EventDetailScreen} />
+            {/* Profile screens */}
+            <Stack.Screen name="PublicProfile" component={PublicProfileScreen} />
+            <Stack.Screen name="TrustedCircle" component={TrustedCircleScreen} />
+            <Stack.Screen name="NotificationPreferences">
+              {(props) => <NotificationPreferencesScreen {...props} language={language || 'en'} />}
+            </Stack.Screen>
+            <Stack.Screen name="Language">
+              {(props) => (
+                <LanguageScreen
+                  {...props}
+                  currentLanguage={language || 'en'}
+                  onSelectLanguage={handleSelectLanguage}
+                />
+              )}
+            </Stack.Screen>
             <Stack.Screen name="NewsArticle" component={NewsArticleScreen} />
           </>
         )}

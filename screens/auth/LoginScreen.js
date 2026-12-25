@@ -15,10 +15,15 @@ export default function LoginScreen({ navigation, language }) {
   const [password, setPassword] = useState('')
   const [loading, setLoading] = useState(false)
   const [showPassword, setShowPassword] = useState(false)
+  const [errorMsg, setErrorMsg] = useState('')
+  const [successMsg, setSuccessMsg] = useState('')
+  const [resetting, setResetting] = useState(false)
 
   const handleAuth = async () => {
+    setErrorMsg('')
+    setSuccessMsg('')
     if (!email.trim() || !password.trim()) {
-      Alert.alert('Error', 'Please enter email and password')
+      setErrorMsg('Please enter email and password.')
       return
     }
     setLoading(true)
@@ -26,9 +31,32 @@ export default function LoginScreen({ navigation, language }) {
       const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password })
       if (error) throw error
     } catch (error) {
-      Alert.alert('Error', error.message)
+      setErrorMsg(error.message || 'Could not sign in.')
     } finally {
       setLoading(false)
+    }
+  }
+
+  const handleForgotPassword = async () => {
+    setErrorMsg('')
+    setSuccessMsg('')
+    if (!email.trim()) {
+      setErrorMsg('Please enter your email address first, then tap Forgot password.')
+      return
+    }
+    setResetting(true)
+    try {
+      const options =
+        Platform.OS === 'web' && typeof window !== 'undefined'
+          ? { redirectTo: window.location.origin }
+          : undefined
+      const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), options)
+      if (error) throw error
+      setSuccessMsg('Password reset link sent! Please check your email inbox (and spam folder).')
+    } catch (error) {
+      setErrorMsg(error.message || 'Could not send reset email.')
+    } finally {
+      setResetting(false)
     }
   }
 
@@ -106,6 +134,30 @@ export default function LoginScreen({ navigation, language }) {
                 />
               </TouchableOpacity>
             </View>
+
+            <TouchableOpacity
+              style={styles.forgotBtn}
+              onPress={handleForgotPassword}
+              disabled={resetting}
+            >
+              <Text style={styles.forgotText}>
+                {resetting ? t.pleaseWait : t.forgotPassword}
+              </Text>
+            </TouchableOpacity>
+
+            {errorMsg ? (
+              <View style={styles.errorBox}>
+                <Ionicons name="alert-circle" size={18} color="#C0392B" />
+                <Text style={styles.errorText}>{errorMsg}</Text>
+              </View>
+            ) : null}
+
+            {successMsg ? (
+              <View style={styles.successBox}>
+                <Ionicons name="checkmark-circle" size={18} color="#2E6B4F" />
+                <Text style={styles.successText}>{successMsg}</Text>
+              </View>
+            ) : null}
 
             {/* Submit Button */}
             <TouchableOpacity
@@ -214,6 +266,34 @@ const styles = StyleSheet.create({
   inputIcon: { marginRight: 10 },
   input: { flex: 1, fontSize: 15, color: '#2E2E2E' },
   eyeBtn: { padding: 4 },
+  forgotBtn: { alignSelf: 'flex-end', marginTop: -8, marginBottom: 14, paddingVertical: 4 },
+  forgotText: { fontSize: 13, fontWeight: '600', color: '#B85C2E' },
+  errorBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: '#FFF2F0',
+    borderWidth: 1,
+    borderColor: '#EFCBBB',
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    marginBottom: 12,
+  },
+  errorText: { flex: 1, fontSize: 13, fontWeight: '600', color: '#C0392B' },
+  successBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: '#EAF4EE',
+    borderWidth: 1,
+    borderColor: '#C5DFD0',
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    marginBottom: 12,
+  },
+  successText: { flex: 1, fontSize: 13, fontWeight: '600', color: '#2E6B4F' },
   authBtn: {
     backgroundColor: '#B85C2E',
     paddingVertical: 15,
