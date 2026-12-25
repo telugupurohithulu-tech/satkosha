@@ -1,13 +1,14 @@
 import React from 'react'
 import { Linking, ScrollView, StatusBar, StyleSheet, Text, TouchableOpacity, View } from 'react-native'
+import { SafeAreaView } from 'react-native-safe-area-context'
 import { Ionicons } from '@expo/vector-icons'
 
 export default function NewsArticleScreen({ route, navigation }) {
   const { article } = route.params
   return (
-    <View style={styles.screen}>
+    <SafeAreaView style={styles.screen} edges={['top', 'bottom']}>
       <StatusBar barStyle="dark-content" backgroundColor="#F7F1E8" />
-      <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={styles.content}>
+      <ScrollView contentContainerStyle={styles.content}>
         <TouchableOpacity style={styles.backButton} onPress={() => navigation.goBack()}><Ionicons name="arrow-back" size={22} color="#2E2E2E" /><Text style={styles.backText}>Job news</Text></TouchableOpacity>
         <Text style={styles.category}>{article.category || 'Opportunity'}</Text>
         <Text style={styles.title}>{article.title}</Text>
@@ -16,7 +17,7 @@ export default function NewsArticleScreen({ route, navigation }) {
         {article.body ? <Text style={styles.body}>{article.body}</Text> : null}
         {article.source_url ? <TouchableOpacity style={styles.sourceButton} onPress={() => Linking.openURL(article.source_url)}><Text style={styles.sourceButtonText}>Open application details</Text><Ionicons name="open-outline" size={18} color="#FFF" /></TouchableOpacity> : null}
       </ScrollView>
-    </View>
+    </SafeAreaView>
   )
 }
 

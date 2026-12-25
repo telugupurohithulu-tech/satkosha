@@ -1,9 +1,10 @@
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useRef } from 'react'
 import {
   View, Text, StyleSheet, ScrollView, TouchableOpacity,
-  SafeAreaView, StatusBar, TextInput, Modal, KeyboardAvoidingView,
-  Platform, ActivityIndicator, RefreshControl,
+  StatusBar, TextInput, Modal, KeyboardAvoidingView,
+  Platform, ActivityIndicator, RefreshControl, Alert,
 } from 'react-native'
+import { SafeAreaView } from 'react-native-safe-area-context'
 import { Ionicons } from '@expo/vector-icons'
 import { supabase } from '../../lib/supabase'
 
@@ -22,14 +23,32 @@ export default function CommunityScreen({ navigation }) {
   const [similarPosts, setSimilarPosts] = useState([])
   const [submitting, setSubmitting] = useState(false)
   const [answerCounts, setAnswerCounts] = useState({})
+  const [authorName, setAuthorName] = useState('Scholar')
+  const searchTimer = useRef(null)
 
   useEffect(() => {
     fetchPosts()
+    loadAuthorName()
+    return () => {
+      if (searchTimer.current) clearTimeout(searchTimer.current)
+    }
   }, [])
 
-  const fetchPosts = async () => {
+  const loadAuthorName = async () => {
+    const { data: { user } } = await supabase.auth.getUser()
+    if (!user) return
+    const { data: profile } = await supabase
+      .from('profiles')
+      .select('full_name')
+      .eq('id', user.id)
+      .maybeSingle()
+    const fallback = user.email ? user.email.split('@')[0] : 'Scholar'
+    setAuthorName(profile?.full_name?.trim() || fallback)
+  }
+
+  const fetchPosts = async (isRefresh = false) => {
     try {
-      setLoading(true)
+      if (!isRefresh) setLoading(true)
       const { data, error } = await supabase
         .from('posts')
         .select('*')
@@ -40,38 +59,45 @@ export default function CommunityScreen({ navigation }) {
     } catch (error) {
       console.log('Error fetching posts:', error.message)
     } finally {
-      setLoading(false)
+      if (!isRefresh) setLoading(false)
     }
   }
 
   const fetchAnswerCounts = async (postList) => {
+    if (!postList.length) { setAnswerCounts({}); return }
+    const ids = postList.map((p) => p.id)
+    const { data, error } = await supabase
+      .from('answers')
+      .select('post_id')
+      .in('post_id', ids)
+    if (error) return
     const counts = {}
-    await Promise.all(postList.map(async (post) => {
-      const { count } = await supabase
-        .from('answers')
-        .select('*', { count: 'exact', head: true })
-        .eq('post_id', post.id)
-      counts[post.id] = count || 0
-    }))
+    for (const row of data || []) {
+      counts[row.post_id] = (counts[row.post_id] || 0) + 1
+    }
     setAnswerCounts(counts)
   }
 
   const onRefresh = async () => {
     setRefreshing(true)
-    await fetchPosts()
+    await fetchPosts(true)
     setRefreshing(false)
   }
 
-  const searchSimilar = async (text) => {
+  const searchSimilar = (text) => {
     setNewTitle(text)
-    if (text.length < 10) { setSimilarPosts([]); return }
-    const words = text.trim().split(' ').slice(0, 3).join(' ')
-    const { data } = await supabase
-      .from('posts')
-      .select('*')
-      .ilike('title', `%${words}%`)
-      .limit(3)
-    setSimilarPosts(data || [])
+    if (searchTimer.current) clearTimeout(searchTimer.current)
+    if (text.trim().length < 10) { setSimilarPosts([]); return }
+    searchTimer.current = setTimeout(async () => {
+      const words = text.trim().split(/\s+/).slice(0, 3).join(' ').replace(/[%_]/g, '')
+      if (!words) return
+      const { data, error } = await supabase
+        .from('posts')
+        .select('*')
+        .ilike('title', `%${words}%`)
+        .limit(3)
+      if (!error) setSimilarPosts(data || [])
+    }, 400)
   }
 
   const handleAsk = async () => {
@@ -80,14 +106,14 @@ export default function CommunityScreen({ navigation }) {
     try {
       const { error } = await supabase
         .from('posts')
-        .insert({ title: newTitle, body: newBody, author_name: 'You', tags: newTags, upvotes: 0 })
+        .insert({ title: newTitle.trim(), body: newBody.trim(), author_name: authorName, tags: newTags.trim(), upvotes: 0 })
       if (error) throw error
       setNewTitle(''); setNewBody(''); setNewTags('')
       setSimilarPosts([])
       setModalVisible(false)
-      fetchPosts()
+      fetchPosts(false)
     } catch (error) {
-      console.log('Error posting:', error.message)
+      Alert.alert('Could not post', error.message)
     } finally {
       setSubmitting(false)
     }
@@ -118,12 +144,12 @@ export default function CommunityScreen({ navigation }) {
   }
 
   return (
-    <SafeAreaView style={styles.safe}>
+    <SafeAreaView style={styles.safe} edges={['top']}>
       <StatusBar barStyle="dark-content" backgroundColor="#F7F1E8" />
 
       <View style={styles.header}>
         <Text style={styles.headerTitle}>Community</Text>
-        <TouchableOpacity onPress={fetchPosts}>
+        <TouchableOpacity onPress={() => fetchPosts(false)}>
           <Ionicons name="refresh" size={22} color="#2E2E2E" />
         </TouchableOpacity>
       </View>
@@ -157,6 +183,7 @@ export default function CommunityScreen({ navigation }) {
         <ScrollView
           showsVerticalScrollIndicator={false}
           style={styles.scroll}
+          contentContainerStyle={styles.scrollContent}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={['#B85C2E']} />}
         >
           {getFilteredPosts().length === 0 && (
@@ -186,8 +213,8 @@ export default function CommunityScreen({ navigation }) {
 
               {post.tags ? (
                 <View style={styles.tagsRow}>
-                  {post.tags.split(' ').map((tag) => (
-                    <Text key={tag} style={styles.tag}>{tag}</Text>
+                  {post.tags.split(/\s+/).filter(Boolean).map((tag, idx) => (
+                    <Text key={`${tag}-${idx}`} style={styles.tag}>{tag}</Text>
                   ))}
                 </View>
               ) : null}
@@ -311,7 +338,8 @@ const styles = StyleSheet.create({
   askBtnText: { color: '#FFF', fontSize: 15, fontWeight: '600' },
   loadingBox: { flex: 1, justifyContent: 'center', alignItems: 'center' },
   loadingText: { marginTop: 12, color: '#888', fontSize: 14 },
-  scroll: { flex: 1, paddingHorizontal: 16, paddingbottom: 100 },
+  scroll: { flex: 1, paddingHorizontal: 16 },
+  scrollContent: { paddingBottom: 100 },
   emptyState: { alignItems: 'center', paddingTop: 80 },
   emptyText: { color: '#BBB', fontSize: 16, marginTop: 12 },
   card: {

@@ -16,6 +16,7 @@ import PostDetailScreen from '../screens/community/PostDetailScreen'
 import LibraryScreen from '../screens/library/LibraryScreen'
 import EventsScreen from '../screens/events/EventsScreen'
 import CreateEventScreen from '../screens/events/CreateEventScreen'
+import EventDetailScreen from '../screens/events/EventDetailScreen'
 import ProfileScreen from '../screens/profile/ProfileScreen'
 import NewsArticleScreen from '../screens/news/NewsArticleScreen'
 
@@ -95,13 +96,10 @@ export default function AppNavigator() {
           <>
             <Stack.Screen name="Main" component={MainTabs} />
             {/* Community screens */}
-            <Stack.Screen 
-              name="PostDetail"
-              component={PostDetailScreen}
-              options={{ contentStyle: { paddingBottom: 24 } }}
-            />
+            <Stack.Screen name="PostDetail" component={PostDetailScreen} />
             {/* Event screens */}
             <Stack.Screen name="CreateEvent" component={CreateEventScreen} />
+            <Stack.Screen name="EventDetail" component={EventDetailScreen} />
             <Stack.Screen name="NewsArticle" component={NewsArticleScreen} />
           </>
         )}
@@ -109,3 +107,32 @@ export default function AppNavigator() {
     </NavigationContainer>
   )
 }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

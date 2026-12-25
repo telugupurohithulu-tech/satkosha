@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react'
 import { ActivityIndicator, RefreshControl, ScrollView, StatusBar, StyleSheet, Text, TouchableOpacity, View } from 'react-native'
+import { SafeAreaView } from 'react-native-safe-area-context'
 import { Ionicons } from '@expo/vector-icons'
 import { supabase } from '../lib/supabase'
 
@@ -26,9 +27,9 @@ export default function HomeScreen({ navigation }) {
   const handleRefresh = () => { setRefreshing(true); fetchNews() }
 
   return (
-    <View style={styles.screen}>
+    <SafeAreaView style={styles.screen} edges={['top']}>
       <StatusBar barStyle="dark-content" backgroundColor="#F7F1E8" />
-      <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={styles.content} showsVerticalScrollIndicator={false} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={handleRefresh} colors={['#B85C2E']} />}>
+      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={handleRefresh} colors={['#B85C2E']} />}>
         <View style={styles.header}>
           <View>
             <Text style={styles.title}>Satkosha</Text>
@@ -57,7 +58,7 @@ export default function HomeScreen({ navigation }) {
           </ScrollView>
         )}
       </ScrollView>
-    </View>
+    </SafeAreaView>
   )
 }
 

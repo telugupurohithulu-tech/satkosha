@@ -1,8 +1,9 @@
 import React, { useState } from 'react'
 import {
   View, Text, StyleSheet, ScrollView, TouchableOpacity,
-  SafeAreaView, StatusBar, TextInput,
+  StatusBar, TextInput,
 } from 'react-native'
+import { SafeAreaView } from 'react-native-safe-area-context'
 import { Ionicons } from '@expo/vector-icons'
 
 const CATEGORIES = ['All', 'Vedas', 'Upanishads', 'Puranas', 'Others']
@@ -20,14 +21,11 @@ export default function LibraryScreen() {
   })
 
   return (
-    <SafeAreaView style={styles.safe}>
+    <SafeAreaView style={styles.safe} edges={['top']}>
       <StatusBar barStyle="dark-content" backgroundColor="#F7F1E8" />
 
       <View style={styles.header}>
         <Text style={styles.headerTitle}>Sacred Library</Text>
-        <TouchableOpacity>
-          <Ionicons name="search" size={22} color="#2E2E2E" />
-        </TouchableOpacity>
       </View>
 
       <View style={styles.searchBox}>

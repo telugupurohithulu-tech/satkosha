@@ -1,8 +1,10 @@
 import React, { useState, useEffect } from 'react'
 import {
   View, Text, StyleSheet, ScrollView, TouchableOpacity,
-  SafeAreaView, StatusBar, ActivityIndicator, RefreshControl,
+  StatusBar, ActivityIndicator, RefreshControl,
+  Linking, Alert,
 } from 'react-native'
+import { SafeAreaView } from 'react-native-safe-area-context'
 import { Ionicons } from '@expo/vector-icons'
 import { supabase } from '../../lib/supabase'
 
@@ -16,9 +18,15 @@ const CATEGORY_COLORS = {
   'Upanayanam':       '#5C3D1E',
   'Gruhapravesam':    '#1A5276',
   'Sraddha Karma':    '#555',
-  'Pratishtha':       '#8B6914',
-  'Kumbhabhishekam':  '#7B3FA0',
-  'Temple Seva':      '#2E6B4F',
+  'Pratishtha':            '#8B6914',
+  'Kumbhabhishekam':       '#7B3FA0',
+  'Temple Seva':           '#2E6B4F',
+  'Ati Rudra Maha Yagnam': '#6D3B8E',
+  'Sahasra Chandi Yagam':  '#A9442A',
+  'Koti Homam':            '#8B5A2B',
+  'Lakshmi Narayana Vratam': '#2E6B4F',
+  'Brahmotsavam':          '#9E6B1A',
+  'Navaratri Homam Series': '#7B3FA0',
 }
 
 const MONTHS = ['JAN','FEB','MAR','APR','MAY','JUN','JUL','AUG','SEP','OCT','NOV','DEC']
@@ -45,7 +53,29 @@ const timeUntil = (timestamp) => {
   const diff = Math.floor((d - new Date()) / 60000)
   if (diff < 0) return 'Started'
   if (diff < 60) return `in ${diff}m`
-  return `in ${Math.floor(diff / 60)}h ${diff % 60}m`
+  if (diff < 1440) return `in ${Math.floor(diff / 60)}h ${diff % 60}m`
+  const days = Math.floor(diff / 1440)
+  const hours = Math.floor((diff % 1440) / 60)
+  return hours > 0 ? `in ${days}d ${hours}h` : `in ${days}d`
+}
+
+const openDirections = async (event) => {
+  const hasCoords = event.latitude != null && event.longitude != null
+  const query = hasCoords
+    ? `${event.latitude},${event.longitude}`
+    : (event.location_name || '').trim()
+
+  if (!query) {
+    Alert.alert('No location available', 'This event does not have a location set yet.')
+    return
+  }
+
+  const url = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`
+  try {
+    await Linking.openURL(url)
+  } catch (e) {
+    Alert.alert('Could not open Maps', e?.message || 'Unable to open the maps app on this device.')
+  }
 }
 
 export default function EventsScreen({ navigation }) {
@@ -56,9 +86,9 @@ export default function EventsScreen({ navigation }) {
 
   useEffect(() => { fetchEvents() }, [])
 
-  const fetchEvents = async () => {
+  const fetchEvents = async (isRefresh = false) => {
     try {
-      setLoading(true)
+      if (!isRefresh) setLoading(true)
       const { data, error } = await supabase
         .from('ritvik_events')
         .select('*')
@@ -68,13 +98,13 @@ export default function EventsScreen({ navigation }) {
     } catch (e) {
       console.log('Fetch events error:', e.message)
     } finally {
-      setLoading(false)
+      if (!isRefresh) setLoading(false)
     }
   }
 
   const onRefresh = async () => {
     setRefreshing(true)
-    await fetchEvents()
+    await fetchEvents(true)
     setRefreshing(false)
   }
 
@@ -83,12 +113,12 @@ export default function EventsScreen({ navigation }) {
   )
 
   return (
-    <SafeAreaView style={styles.safe}>
+    <SafeAreaView style={styles.safe} edges={['top']}>
       <StatusBar barStyle="dark-content" backgroundColor="#F7F1E8" />
 
       <View style={styles.header}>
         <Text style={styles.headerTitle}>Events</Text>
-        <TouchableOpacity onPress={fetchEvents}>
+        <TouchableOpacity onPress={() => fetchEvents(false)}>
           <Ionicons name="refresh" size={22} color="#2E2E2E" />
         </TouchableOpacity>
       </View>
@@ -169,7 +199,9 @@ export default function EventsScreen({ navigation }) {
                     <Text style={styles.cardRowText}>{formatTime(event.event_date)}</Text>
                     <View style={styles.dot} />
                     <Ionicons name="location-outline" size={14} color="#888" />
-                    <Text style={styles.cardRowText}>{event.location_name || 'Location TBD'}</Text>
+                    <Text style={[styles.cardRowText, styles.locationText]} numberOfLines={1}>
+                      {event.location_name || 'Location TBD'}
+                    </Text>
                   </View>
 
                   {event.shakha_required && (
@@ -189,12 +221,24 @@ export default function EventsScreen({ navigation }) {
                     <Text style={styles.description} numberOfLines={2}>{event.description}</Text>
                   )}
 
-                  <TouchableOpacity
-                    style={styles.applyBtn}
-                    onPress={() => navigation.navigate('EventDetail', { event })}
-                  >
-                    <Text style={styles.applyBtnText}>View & Apply</Text>
-                  </TouchableOpacity>
+                  <View style={styles.cardActions}>
+                    {(event.latitude != null && event.longitude != null) || event.location_name ? (
+                      <TouchableOpacity
+                        style={styles.directionsBtn}
+                        onPress={() => openDirections(event)}
+                      >
+                        <Ionicons name="navigate-outline" size={15} color="#B85C2E" />
+                        <Text style={styles.directionsBtnText}>Directions</Text>
+                      </TouchableOpacity>
+                    ) : null}
+
+                    <TouchableOpacity
+                      style={[styles.applyBtn, { flex: 1 }]}
+                      onPress={() => navigation.navigate('EventDetail', { event })}
+                    >
+                      <Text style={styles.applyBtnText}>View & Apply</Text>
+                    </TouchableOpacity>
+                  </View>
                 </View>
               </TouchableOpacity>
             )
@@ -261,12 +305,20 @@ const styles = StyleSheet.create({
   cardTitle: { fontSize: 16, fontWeight: '700', color: '#2E2E2E', marginBottom: 8 },
   cardRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 10 },
   cardRowText: { fontSize: 13, color: '#666', marginLeft: 4, marginRight: 8 },
+  locationText: { flexShrink: 1, marginRight: 0 },
   dot: { width: 3, height: 3, borderRadius: 2, backgroundColor: '#CCC', marginRight: 8 },
   shakhaBox: { backgroundColor: '#F5E6D3', borderRadius: 6, paddingHorizontal: 8, paddingVertical: 4, marginBottom: 8 },
   shakhaText: { fontSize: 12, color: '#B85C2E', fontWeight: '600' },
   emergencyBox: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: '#FFE8E8', borderRadius: 6, paddingHorizontal: 8, paddingVertical: 4, marginBottom: 8 },
   emergencyText: { fontSize: 11, color: '#C0392B', fontWeight: '700' },
   description: { fontSize: 13, color: '#666', marginBottom: 10, lineHeight: 18 },
+  cardActions: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  directionsBtn: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5,
+    backgroundColor: '#F5E6D3', borderWidth: 1, borderColor: '#E8D5BC',
+    paddingHorizontal: 14, paddingVertical: 10, borderRadius: 8,
+  },
+  directionsBtnText: { color: '#B85C2E', fontSize: 13, fontWeight: '700' },
   applyBtn: {
     backgroundColor: '#B85C2E', paddingHorizontal: 16, paddingVertical: 10, borderRadius: 8,
   },

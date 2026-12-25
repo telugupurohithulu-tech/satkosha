@@ -1,11 +1,13 @@
-import React, { useState } from 'react'
+import React, { useState, useEffect, useRef } from 'react'
 import {
   View, Text, StyleSheet, ScrollView, TouchableOpacity,
-  SafeAreaView, StatusBar, TextInput, Switch, Alert, ActivityIndicator,
+  StatusBar, TextInput, Switch, Alert, ActivityIndicator,
   Platform
 } from 'react-native'
+import { SafeAreaView } from 'react-native-safe-area-context'
 import { Ionicons } from '@expo/vector-icons'
 import DateTimePicker from '@react-native-community/datetimepicker'
+import * as Location from 'expo-location'
 import { supabase } from '../../lib/supabase'
 
 // =========================================================================
@@ -30,7 +32,6 @@ const SHAKHAS = ['Taittiriya', 'Rigveda', 'Yajurveda', 'Samaveda', 'Atharvaveda'
 // this many hours from now. Nothing further in the future is allowed.
 // (This does NOT apply to Multi-Day Yagam — those are planned well in
 // advance and use a normal calendar date picker.)
-const MIN_LEAD_HOURS = 0   // earliest: right now
 const MAX_LEAD_HOURS = 30  // latest: 30 hours from now
 
 // Given a chosen TIME OF DAY (hours + minutes), this works out which
@@ -122,7 +123,20 @@ export default function CreateEventScreen({ navigation }) {
   const [selectedCategory, setSelectedCategory] = useState('') // ritual category tab
   const [eventType, setEventType] = useState('')               // the chosen ritual name
   const [locationName, setLocationName] = useState('')
+  const [coords, setCoords] = useState(null)                   // { latitude, longitude }
+  const [locating, setLocating] = useState(false)
+  const [placeSuggestions, setPlaceSuggestions] = useState([])
+  const [searchingPlaces, setSearchingPlaces] = useState(false)
+  const searchTimerRef = useRef(null)
+  const searchAbortRef = useRef(null)
   const [shakha, setShakha] = useState('Taittiriya')
+
+  useEffect(() => {
+    return () => {
+      if (searchTimerRef.current) clearTimeout(searchTimerRef.current)
+      if (searchAbortRef.current) searchAbortRef.current.abort()
+    }
+  }, [])
   const [showShakhaModal, setShowShakhaModal] = useState(false)
   const [ritviks, setRitviks] = useState('2')
   const [notes, setNotes] = useState('')
@@ -134,7 +148,7 @@ export default function CreateEventScreen({ navigation }) {
   // eventDate starts as null because the actual calendar date (today or
   // tomorrow) is only decided once the priest picks a TIME — see
   // resolveBookableDateTime() above. There is no separate date picker
-  // for One-Day events; the 20-hour booking window makes one unnecessary.
+  // for One-Day events; the 30-hour booking window makes one unnecessary.
   const [eventDate, setEventDate] = useState(null)
   const [showTimePicker, setShowTimePicker] = useState(false)
   const [isEmergency, setIsEmergency] = useState(false)
@@ -187,7 +201,7 @@ export default function CreateEventScreen({ navigation }) {
   // For One-Day events there's only a TIME picker. Whatever time-of-day
   // is picked, we resolve it to today or tomorrow automatically using
   // resolveBookableDateTime() — whichever of the two falls inside the
-  // [now, now+20h] booking window.
+  // [now, now+30h] booking window.
   const handleTimeChange = (event, selectedTime) => {
     if (Platform.OS === 'android') setShowTimePicker(false)
     if (selectedTime) {
@@ -229,6 +243,177 @@ export default function CreateEventScreen({ navigation }) {
     return lines.join('\n')
   }
 
+  // -----------------------------------------------------------------------
+  // PLACE AUTOCOMPLETE — free OpenStreetMap Photon search (no API key).
+  // Clears any previous GPS pin whenever the user manually types a new
+  // place, so Directions never silently points to an old location.
+  // -----------------------------------------------------------------------
+  const cancelPendingPlaceSearch = () => {
+    if (searchTimerRef.current) {
+      clearTimeout(searchTimerRef.current)
+      searchTimerRef.current = null
+    }
+    if (searchAbortRef.current) {
+      searchAbortRef.current.abort()
+      searchAbortRef.current = null
+    }
+  }
+
+  const formatPhotonFeature = (feature) => {
+    const props = feature?.properties || {}
+    const geometryCoords = feature?.geometry?.coordinates || []
+    const longitude = geometryCoords[0]
+    const latitude = geometryCoords[1]
+    if (typeof latitude !== 'number' || typeof longitude !== 'number') return null
+
+    const rawParts = [
+      props.name,
+      props.street,
+      props.district,
+      props.city,
+      props.county,
+      props.state,
+      props.country,
+    ].filter(Boolean)
+
+    // Remove case-insensitive duplicates while preserving order
+    const uniqueParts = []
+    for (const part of rawParts) {
+      const lower = String(part).toLowerCase()
+      if (!uniqueParts.some((u) => String(u).toLowerCase() === lower)) {
+        uniqueParts.push(part)
+      }
+    }
+    if (uniqueParts.length === 0) return null
+
+    const title = String(uniqueParts[0])
+    const subtitle = uniqueParts.slice(1).join(', ')
+    const fullLabel = uniqueParts.join(', ')
+    return {
+      key: `${props.osm_type || 'x'}-${props.osm_id || `${latitude}-${longitude}`}`,
+      title,
+      subtitle,
+      fullLabel,
+      latitude,
+      longitude,
+    }
+  }
+
+  const handleLocationTextChange = (text) => {
+    setLocationName(text)
+    // Clear any previously attached GPS/search pin when user edits text
+    if (coords) setCoords(null)
+
+    cancelPendingPlaceSearch()
+    const query = text.trim()
+    if (query.length < 3) {
+      setPlaceSuggestions([])
+      setSearchingPlaces(false)
+      return
+    }
+
+    setSearchingPlaces(true)
+    searchTimerRef.current = setTimeout(async () => {
+      const controller = new AbortController()
+      searchAbortRef.current = controller
+      try {
+        const url = `https://photon.komoot.io/api/?q=${encodeURIComponent(query)}&limit=5&lang=en`
+        const response = await fetch(url, {
+          signal: controller.signal,
+          headers: { Accept: 'application/json' },
+        })
+        if (!response.ok) throw new Error(`HTTP ${response.status}`)
+        const json = await response.json()
+        const formatted = (json?.features || [])
+          .map(formatPhotonFeature)
+          .filter(Boolean)
+        setPlaceSuggestions(formatted)
+      } catch (e) {
+        if (e?.name !== 'AbortError') {
+          setPlaceSuggestions([])
+        }
+      } finally {
+        if (searchAbortRef.current === controller) {
+          searchAbortRef.current = null
+          setSearchingPlaces(false)
+        }
+      }
+    }, 400)
+  }
+
+  const handleSelectSuggestion = (item) => {
+    cancelPendingPlaceSearch()
+    setLocationName(item.fullLabel)
+    setCoords({ latitude: item.latitude, longitude: item.longitude })
+    setPlaceSuggestions([])
+    setSearchingPlaces(false)
+  }
+
+  // -----------------------------------------------------------------------
+  // LOCATION — fetches current GPS coordinates and converts them into a
+  // readable address using expo-location's reverse geocoder.
+  // -----------------------------------------------------------------------
+  const handleUseCurrentLocation = async () => {
+    if (locating) return
+    cancelPendingPlaceSearch()
+    setPlaceSuggestions([])
+    setSearchingPlaces(false)
+    setLocating(true)
+    try {
+      const { status } = await Location.requestForegroundPermissionsAsync()
+      if (status !== 'granted') {
+        Alert.alert(
+          'Location permission needed',
+          'Please allow location access in your phone settings so Satkosha can fill in the event address.'
+        )
+        return
+      }
+
+      const servicesEnabled = await Location.hasServicesEnabledAsync()
+      if (!servicesEnabled) {
+        Alert.alert(
+          'Location is turned off',
+          'Please turn on GPS / Location Services on your phone and try again.'
+        )
+        return
+      }
+
+      const position = await Location.getCurrentPositionAsync({
+        accuracy: Location.Accuracy.Balanced,
+      })
+      const { latitude, longitude } = position.coords
+      setCoords({ latitude, longitude })
+
+      const places = await Location.reverseGeocodeAsync({ latitude, longitude })
+      const place = places?.[0]
+      if (place) {
+        const parts = [
+          place.name,
+          place.street,
+          place.district || place.subregion,
+          place.city,
+          place.region,
+        ].filter(Boolean)
+        // Remove duplicate parts (Android sometimes repeats city/name)
+        const uniqueParts = parts.filter((part, i) => parts.indexOf(part) === i)
+        if (uniqueParts.length > 0) {
+          setLocationName(uniqueParts.join(', '))
+          return
+        }
+      }
+
+      // Fallback if reverse geocoding returns no address
+      setLocationName(`${latitude.toFixed(5)}, ${longitude.toFixed(5)}`)
+    } catch (e) {
+      Alert.alert(
+        'Could not get location',
+        e?.message || 'Please check your GPS signal or type the location manually.'
+      )
+    } finally {
+      setLocating(false)
+    }
+  }
+
   const handleSubmit = async () => {
     // Validation kept exactly as strict as the original screen.
     if (!eventType) { Alert.alert('Please select an event type'); return }
@@ -266,7 +451,7 @@ export default function CreateEventScreen({ navigation }) {
       const { data: { user }, error: userError } = await supabase.auth.getUser()
       if (userError || !user) throw new Error('User session not found. Please log in again.')
 
-      const { error } = await supabase.from('ritvik_events').insert({
+      const payload = {
         brahma_id: user.id,
         // Title is no longer typed by the user — the chosen ritual name
         // becomes the title automatically, removing a manual step.
@@ -282,12 +467,43 @@ export default function CreateEventScreen({ navigation }) {
         // makes sense for the urgent, single-day case.
         is_emergency: path === 'multiDay' ? false : isEmergency,
         status: 'open',
-      })
-      if (error) throw error
+      }
+
+      // Save GPS coordinates when available. If the database table does
+      // not have latitude/longitude columns yet, retry without them so
+      // event posting still works instead of failing.
+      let usedFallbackWithoutCoords = false
+      if (coords) {
+        const { error: coordsError } = await supabase
+          .from('ritvik_events')
+          .insert({
+            ...payload,
+            latitude: coords.latitude,
+            longitude: coords.longitude,
+          })
+
+        if (coordsError) {
+          const msg = (coordsError.message || '').toLowerCase()
+          const missingGeoColumn =
+            msg.includes('latitude') || msg.includes('longitude')
+          if (!missingGeoColumn) throw coordsError
+
+          const { error: fallbackError } = await supabase
+            .from('ritvik_events')
+            .insert(payload)
+          if (fallbackError) throw fallbackError
+          usedFallbackWithoutCoords = true
+        }
+      } else {
+        const { error } = await supabase.from('ritvik_events').insert(payload)
+        if (error) throw error
+      }
 
       Alert.alert(
         '✅ Event Posted!',
-        `${eventType} scheduled for ${formatDate(finalEventDate)}`,
+        usedFallbackWithoutCoords
+          ? `${eventType} scheduled for ${formatDate(finalEventDate)}.\n\nTip: Add latitude & longitude columns in Supabase to save the exact GPS pin.`
+          : `${eventType} scheduled for ${formatDate(finalEventDate)}`,
         [{ text: 'OK', onPress: () => navigation.goBack() }]
       )
     } catch (e) {
@@ -396,7 +612,7 @@ export default function CreateEventScreen({ navigation }) {
 
   // --- Step: One-Day time (date is resolved automatically) -----------------
   // There is no calendar here on purpose. The booking window is only
-  // [now, now + 20 hours], so the priest only ever needs to pick a TIME —
+  // [now, now + 30 hours], so the priest only ever needs to pick a TIME —
   // we work out whether that lands today or tomorrow ourselves.
   const renderTime = () => {
     // Before any time is picked, default the picker to "now" so it opens
@@ -515,35 +731,69 @@ export default function CreateEventScreen({ navigation }) {
   )
 
   // --- Step: Location (shared) ---------------------------------------------
-  // This is a placeholder for now. Later you can swap this single button
-  // for Google Places autocomplete, "Share Live Location", or "Pick on
-  // Map" — the rest of the screen does not need to change because the
-  // result of all three would still just be a `locationName` string
-  // (and later, optionally, latitude/longitude).
+  // Users can type an address manually OR tap "Use My Current Location"
+  // to auto-fill the address and attach exact GPS coordinates.
   const renderLocation = () => (
     <View>
-      <QuestionHeader title="Where is the event?" />
-
-      <TextInput
-        placeholder="e.g. Gajuwaka, Visakhapatnam"
-        placeholderTextColor="#A89B89"
-        style={styles.input}
-        value={locationName}
-        onChangeText={setLocationName}
+      <QuestionHeader
+        title="Where is the event?"
+        subtitle="Search & pick a place, or use your phone's current GPS location"
       />
 
-      {/*
-        PLACEHOLDER for future location tools.
-        TODO: Replace this button with Google Places picker / live
-        location share / map picker. For now it just hints at what's
-        coming and does nothing else.
-      */}
+      <TextInput
+        placeholder="Search your city or place"
+        placeholderTextColor="#A89B89"
+        style={[styles.input, { marginBottom: searchingPlaces || placeSuggestions.length > 0 ? 8 : 16 }]}
+        value={locationName}
+        onChangeText={handleLocationTextChange}
+        autoCorrect={false}
+      />
+
+      {searchingPlaces && (
+        <View style={styles.searchingRow}>
+          <ActivityIndicator size="small" color="#B8893C" />
+          <Text style={styles.searchingText}>Searching places...</Text>
+        </View>
+      )}
+
+      {placeSuggestions.length > 0 && (
+        <View style={styles.suggestionsBox}>
+          {placeSuggestions.map((item, idx) => (
+            <TouchableOpacity
+              key={item.key}
+              style={[
+                styles.suggestionRow,
+                idx === placeSuggestions.length - 1 && { borderBottomWidth: 0 },
+              ]}
+              onPress={() => handleSelectSuggestion(item)}
+            >
+              <Ionicons name="location-outline" size={18} color="#7A4E2D" style={{ marginTop: 2 }} />
+              <View style={{ flex: 1 }}>
+                <Text style={styles.suggestionTitle}>{item.title}</Text>
+                {item.subtitle ? (
+                  <Text style={styles.suggestionSubtitle} numberOfLines={1}>
+                    {item.subtitle}
+                  </Text>
+                ) : null}
+              </View>
+            </TouchableOpacity>
+          ))}
+        </View>
+      )}
+
       <TouchableOpacity
-        style={styles.locationPlaceholderBtn}
-        onPress={() => Alert.alert('Coming soon', 'Map picker and live location sharing will be added here.')}
+        style={[styles.locationBtn, locating && { opacity: 0.7 }]}
+        onPress={handleUseCurrentLocation}
+        disabled={locating}
       >
-        <Ionicons name="location" size={18} color="#B8893C" />
-        <Text style={styles.locationPlaceholderText}>Use Map / Live Location (coming soon)</Text>
+        {locating ? (
+          <ActivityIndicator size="small" color="#7A4E2D" />
+        ) : (
+          <Ionicons name="locate" size={18} color="#7A4E2D" />
+        )}
+        <Text style={styles.locationBtnText}>
+          {locating ? 'Finding your location...' : 'Use My Current Location'}
+        </Text>
       </TouchableOpacity>
 
       <ContinueButton onPress={goNext} disabled={!locationName.trim()} />
@@ -780,7 +1030,7 @@ export default function CreateEventScreen({ navigation }) {
   }
 
   return (
-    <SafeAreaView style={styles.safe}>
+    <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
       <StatusBar barStyle="dark-content" backgroundColor="#F8F4EC" />
 
       {/* Header with back arrow. On the very first screen this just exits. */}
@@ -912,13 +1162,31 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14, paddingVertical: 12, marginTop: -16, marginBottom: 24, lineHeight: 18,
   },
 
-  // ---- Location placeholder ----
-  locationPlaceholderBtn: {
+  // ---- Location GPS button, autocomplete & badge ----
+  searchingRow: {
     flexDirection: 'row', alignItems: 'center', gap: 8,
-    borderWidth: 1, borderColor: '#E8DED1', borderStyle: 'dashed', borderRadius: 12,
-    paddingHorizontal: 14, paddingVertical: 12, marginBottom: 28,
+    paddingHorizontal: 4, marginBottom: 10,
   },
-  locationPlaceholderText: { fontSize: 13, color: '#B8893C', fontWeight: '600' },
+  searchingText: { fontSize: 12, color: '#7A6E5D' },
+  suggestionsBox: {
+    backgroundColor: '#FFFDF9', borderWidth: 1, borderColor: '#E8DED1',
+    borderRadius: 12, marginBottom: 14, overflow: 'hidden',
+    shadowColor: '#7A4E2D', shadowOpacity: 0.08, shadowRadius: 8, shadowOffset: { width: 0, height: 3 },
+    elevation: 2,
+  },
+  suggestionRow: {
+    flexDirection: 'row', alignItems: 'flex-start', gap: 10,
+    paddingHorizontal: 14, paddingVertical: 12,
+    borderBottomWidth: 1, borderBottomColor: '#F2E9DD',
+  },
+  suggestionTitle: { fontSize: 14, color: '#2C2C2C', fontWeight: '600' },
+  suggestionSubtitle: { fontSize: 12, color: '#7A6E5D', marginTop: 2 },
+  locationBtn: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8,
+    backgroundColor: '#F5E8D5', borderWidth: 1, borderColor: '#D9B679',
+    borderRadius: 12, paddingHorizontal: 14, paddingVertical: 14, marginBottom: 24,
+  },
+  locationBtnText: { fontSize: 14, color: '#7A4E2D', fontWeight: '700' },
 
   // ---- Shakha selector ----
   shakhaSelector: {

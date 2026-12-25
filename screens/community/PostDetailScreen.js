@@ -1,9 +1,10 @@
 import React, { useState, useEffect } from 'react'
 import {
   View, Text, StyleSheet, ScrollView, TouchableOpacity,
-  SafeAreaView, StatusBar, TextInput, KeyboardAvoidingView,
-  Platform, ActivityIndicator,
+  StatusBar, TextInput, KeyboardAvoidingView,
+  Platform, ActivityIndicator, Alert,
 } from 'react-native'
+import { SafeAreaView } from 'react-native-safe-area-context'
 import { Ionicons } from '@expo/vector-icons'
 import { supabase } from '../../lib/supabase'
 
@@ -13,9 +14,22 @@ export default function PostDetailScreen({ route, navigation }) {
   const [loading, setLoading] = useState(true)
   const [newAnswer, setNewAnswer] = useState('')
   const [submitting, setSubmitting] = useState(false)
+  const [authorName, setAuthorName] = useState('Scholar')
 
   useEffect(() => {
     fetchAnswers()
+    const loadAuthor = async () => {
+      const { data: { user } } = await supabase.auth.getUser()
+      if (!user) return
+      const { data: profile } = await supabase
+        .from('profiles')
+        .select('full_name')
+        .eq('id', user.id)
+        .maybeSingle()
+      const fallback = user.email ? user.email.split('@')[0] : 'Scholar'
+      setAuthorName(profile?.full_name?.trim() || fallback)
+    }
+    loadAuthor()
   }, [])
 
   const fetchAnswers = async () => {
@@ -43,14 +57,14 @@ export default function PostDetailScreen({ route, navigation }) {
         .from('answers')
         .insert({
           post_id: post.id,
-          body: newAnswer,
-          author_name: 'You',
+          body: newAnswer.trim(),
+          author_name: authorName,
         })
       if (error) throw error
       setNewAnswer('')
       fetchAnswers()
     } catch (error) {
-      console.log('Error submitting answer:', error.message)
+      Alert.alert('Could not submit answer', error.message)
     } finally {
       setSubmitting(false)
     }
@@ -67,7 +81,7 @@ export default function PostDetailScreen({ route, navigation }) {
   }
 
   return (
-    <SafeAreaView style={styles.safe}>
+    <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
       <StatusBar barStyle="dark-content" backgroundColor="#F7F1E8" />
 
       {/* Header */}
@@ -101,8 +115,8 @@ export default function PostDetailScreen({ route, navigation }) {
             {post.body ? <Text style={styles.questionBody}>{post.body}</Text> : null}
             {post.tags ? (
               <View style={styles.tagsRow}>
-                {post.tags.split(' ').map((tag) => (
-                  <Text key={tag} style={styles.tag}>{tag}</Text>
+                {post.tags.split(/\s+/).filter(Boolean).map((tag, idx) => (
+                  <Text key={`${tag}-${idx}`} style={styles.tag}>{tag}</Text>
                 ))}
               </View>
             ) : null}
@@ -155,7 +169,6 @@ export default function PostDetailScreen({ route, navigation }) {
             value={newAnswer}
             onChangeText={setNewAnswer}
             multiline
-            returnKeyType="done"
           />
           <TouchableOpacity
             style={[styles.sendBtn, (!newAnswer.trim() || submitting) && { opacity: 0.5 }]}
@@ -226,7 +239,7 @@ const styles = StyleSheet.create({
     alignItems: 'flex-end',
     paddingHorizontal: 16,
     paddingTop: 12,
-    paddingBottom: 24,          // ← THIS clears the Android system nav bar
+    paddingBottom: 12,
     backgroundColor: '#FFF',
     borderTopWidth: 1,
     borderTopColor: '#E8D5BC',
