@@ -25,8 +25,6 @@ const formatDisplayName = (p) => {
   return built || p.full_name || 'Purohit'
 }
 
-const titleFor = (role) => ({ brahma: 'Brahma', rutwik: 'Rutwik', scholar: 'Vedic Scholar' }[role] || 'Purohit')
-
 const timeAgo = (timestamp) => {
   if (!timestamp) return ''
   const diff = Math.floor((Date.now() - new Date(timestamp).getTime()) / 1000)
@@ -40,7 +38,9 @@ export default function PublicProfileScreen({ route, navigation }) {
   const { profileId } = route.params
   const [viewerId, setViewerId] = useState(null)
   const [profile, setProfile] = useState(null)
-  const [feedItems, setFeedItems] = useState([])
+  const [posts, setPosts] = useState([])
+  const [postedEvents, setPostedEvents] = useState([])
+  const [activeTab, setActiveTab] = useState('feed') // 'feed' | 'events'
   const [followersCount, setFollowersCount] = useState(0)
   const [followingCount, setFollowingCount] = useState(0)
   const [isFollowing, setIsFollowing] = useState(false)
@@ -96,25 +96,8 @@ export default function PublicProfileScreen({ route, navigation }) {
       setFollowersCount(fCount || 0)
       setFollowingCount(ingCount || 0)
       setIsFollowing(Boolean(followCheck?.data))
-
-      const postsList = (postsData || []).map((item) => ({
-        kind: 'post',
-        id: `post-${item.id}`,
-        created_at: item.created_at,
-        body: item.body,
-        image_url: item.image_url,
-      }))
-      const eventsList = (eventsData || []).map((ev) => ({
-        kind: 'event',
-        id: `event-${ev.id}`,
-        created_at: ev.created_at || ev.event_date,
-        event: ev,
-      }))
-      setFeedItems(
-        [...postsList, ...eventsList].sort(
-          (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
-        )
-      )
+      setPosts(postsData || [])
+      setPostedEvents(eventsData || [])
     } catch (e) {
       console.log('PublicProfile load error:', e?.message)
     } finally {
@@ -220,14 +203,29 @@ export default function PublicProfileScreen({ route, navigation }) {
               <Text style={styles.name}>{displayName}</Text>
               {profile.is_verified ? <Ionicons name="checkmark-circle" size={19} color="#B85C2E" /> : null}
             </View>
-            <Text style={styles.designation}>{profile.designation || titleFor(profile.role)}</Text>
-            {profile.shakha ? <Text style={styles.meta}>{profile.shakha}</Text> : null}
+            {profile.designation ? (
+              <Text style={styles.designation}>{profile.designation}</Text>
+            ) : null}
+            {profile.shakha || profile.experience_years > 0 ? (
+              <Text style={styles.meta}>
+                {[
+                  profile.shakha,
+                  profile.experience_years > 0 ? `${profile.experience_years} yrs experience` : null,
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </Text>
+            ) : null}
             {profile.gotra ? <Text style={styles.meta}>Gotra: {profile.gotra}</Text> : null}
 
             <View style={styles.statsRow}>
               <View style={styles.statBox}>
-                <Text style={styles.statNum}>{feedItems.length}</Text>
+                <Text style={styles.statNum}>{posts.length}</Text>
                 <Text style={styles.statLbl}>Posts</Text>
+              </View>
+              <View style={styles.statBox}>
+                <Text style={styles.statNum}>{postedEvents.length}</Text>
+                <Text style={styles.statLbl}>Events</Text>
               </View>
               <View style={styles.statBox}>
                 <Text style={styles.statNum}>{followersCount}</Text>
@@ -283,37 +281,32 @@ export default function PublicProfileScreen({ route, navigation }) {
             </View>
           ) : null}
 
-          <Text style={styles.feedHeading}>Feed ({feedItems.length})</Text>
+          <View style={styles.subTabs}>
+            <TouchableOpacity
+              style={[styles.subTab, activeTab === 'feed' && styles.subTabActive]}
+              onPress={() => setActiveTab('feed')}
+            >
+              <Text style={[styles.subTabText, activeTab === 'feed' && styles.subTabTextActive]}>
+                Posts ({posts.length})
+              </Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.subTab, activeTab === 'events' && styles.subTabActive]}
+              onPress={() => setActiveTab('events')}
+            >
+              <Text style={[styles.subTabText, activeTab === 'events' && styles.subTabTextActive]}>
+                Posted Events ({postedEvents.length})
+              </Text>
+            </TouchableOpacity>
+          </View>
 
-          {feedItems.length === 0 ? (
-            <View style={styles.card}>
-              <Text style={styles.muted}>No posts or events shared yet.</Text>
-            </View>
-          ) : (
-            feedItems.map((item) => {
-              if (item.kind === 'event') {
-                const ev = item.event
-                return (
-                  <TouchableOpacity
-                    key={item.id}
-                    style={styles.card}
-                    onPress={() => navigation.navigate('EventDetail', { event: ev })}
-                  >
-                    <View style={styles.feedTop}>
-                      <View style={styles.eventPill}>
-                        <Ionicons name="calendar-outline" size={13} color="#B85C2E" />
-                        <Text style={styles.eventPillText}>Posted Event</Text>
-                      </View>
-                      <Text style={styles.feedTime}>{timeAgo(item.created_at)}</Text>
-                    </View>
-                    <Text style={styles.eventTitle}>{ev.title}</Text>
-                    {ev.location_name ? <Text style={styles.meta}>{ev.location_name}</Text> : null}
-                    <Text style={styles.linkText}>View Event →</Text>
-                  </TouchableOpacity>
-                )
-              }
-
-              return (
+          {activeTab === 'feed' ? (
+            posts.length === 0 ? (
+              <View style={styles.card}>
+                <Text style={styles.muted}>No posts shared yet.</Text>
+              </View>
+            ) : (
+              posts.map((item) => (
                 <View key={item.id} style={styles.card}>
                   <View style={styles.feedTop}>
                     <Text style={styles.feedAuthor}>{displayName}</Text>
@@ -324,8 +317,31 @@ export default function PublicProfileScreen({ route, navigation }) {
                     <Image source={{ uri: item.image_url }} style={styles.feedImg} />
                   ) : null}
                 </View>
-              )
-            })
+              ))
+            )
+          ) : postedEvents.length === 0 ? (
+            <View style={styles.card}>
+              <Text style={styles.muted}>No events posted yet.</Text>
+            </View>
+          ) : (
+            postedEvents.map((ev) => (
+              <TouchableOpacity
+                key={ev.id}
+                style={styles.card}
+                onPress={() => navigation.navigate('EventDetail', { event: ev })}
+              >
+                <View style={styles.feedTop}>
+                  <View style={styles.eventPill}>
+                    <Ionicons name="calendar-outline" size={13} color="#B85C2E" />
+                    <Text style={styles.eventPillText}>{(ev.status || 'open').toUpperCase()}</Text>
+                  </View>
+                  <Text style={styles.feedTime}>{timeAgo(ev.created_at || ev.event_date)}</Text>
+                </View>
+                <Text style={styles.eventTitle}>{ev.title}</Text>
+                {ev.location_name ? <Text style={styles.meta}>{ev.location_name}</Text> : null}
+                <Text style={styles.linkText}>View Event →</Text>
+              </TouchableOpacity>
+            ))
           )}
         </ScrollView>
       )}
@@ -363,7 +379,11 @@ const styles = StyleSheet.create({
   cardTitle: { fontSize: 15, fontWeight: '700', color: '#2E2E2E', marginBottom: 6 },
   body: { fontSize: 14, color: '#3E362F', lineHeight: 20 },
   muted: { fontSize: 13, color: '#8B7F74' },
-  feedHeading: { fontSize: 16, fontWeight: '700', color: '#2E2E2E', marginBottom: 10, marginTop: 4 },
+  subTabs: { flexDirection: 'row', backgroundColor: '#EDD9C0', borderRadius: 10, padding: 4, marginBottom: 12 },
+  subTab: { flex: 1, paddingVertical: 8, alignItems: 'center', borderRadius: 8 },
+  subTabActive: { backgroundColor: '#FFF' },
+  subTabText: { fontSize: 13, fontWeight: '600', color: '#76685A' },
+  subTabTextActive: { color: '#B85C2E', fontWeight: '700' },
   feedTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 },
   feedAuthor: { fontSize: 14, fontWeight: '700', color: '#2E2E2E' },
   feedTime: { fontSize: 11, color: '#8B7F74' },

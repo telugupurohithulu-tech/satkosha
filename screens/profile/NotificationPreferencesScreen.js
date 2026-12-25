@@ -14,6 +14,8 @@ import { SafeAreaView } from 'react-native-safe-area-context'
 import { Ionicons } from '@expo/vector-icons'
 import { supabase } from '../../lib/supabase'
 import { getEventTypeLabel, getStrings } from '../../lib/i18n'
+import { getLiveLocationPermissionStatus, openDeviceSettings, syncLiveLocation } from '../../lib/liveLocation'
+import { showAlert } from '../../lib/alert'
 
 const EVENT_TYPES = [
   'Chandi Homam',
@@ -29,6 +31,7 @@ const EVENT_TYPES = [
   'Adhishravanam',
   'Devata Prathisthalu',
   'Yaagalu',
+  'Paricharam',
 ]
 
 export default function NotificationPreferencesScreen({ navigation, language }) {
@@ -37,6 +40,10 @@ export default function NotificationPreferencesScreen({ navigation, language }) 
   const [prefsMap, setPrefsMap] = useState({}) // event_type -> { id, is_enabled }
   const [loading, setLoading] = useState(true)
   const [savingType, setSavingType] = useState(null)
+  const [locStatus, setLocStatus] = useState('checking') // 'granted' | 'denied' | 'undetermined'
+  const [canAskAgain, setCanAskAgain] = useState(true)
+  const [locUpdatedAt, setLocUpdatedAt] = useState(null)
+  const [syncingLoc, setSyncingLoc] = useState(false)
 
   const loadPrefs = useCallback(async () => {
     setLoading(true)
@@ -45,14 +52,22 @@ export default function NotificationPreferencesScreen({ navigation, language }) 
       if (!user) return
       setUserId(user.id)
 
-      const { data, error } = await supabase
-        .from('notification_preferences')
-        .select('id, event_type, is_enabled')
-        .eq('rutwik_id', user.id)
-      if (error) throw error
+      const [permInfo, profRes, prefsRes] = await Promise.all([
+        getLiveLocationPermissionStatus(),
+        supabase.from('profiles').select('location_updated_at').eq('id', user.id).maybeSingle(),
+        supabase
+          .from('notification_preferences')
+          .select('id, event_type, is_enabled')
+          .eq('rutwik_id', user.id),
+      ])
+      if (prefsRes.error) throw prefsRes.error
+
+      setLocStatus(permInfo.status)
+      setCanAskAgain(permInfo.canAskAgain)
+      setLocUpdatedAt(profRes?.data?.location_updated_at || null)
 
       const map = {}
-      for (const row of data || []) {
+      for (const row of prefsRes.data || []) {
         map[row.event_type] = { id: row.id, is_enabled: Boolean(row.is_enabled) }
       }
       setPrefsMap(map)
@@ -62,6 +77,30 @@ export default function NotificationPreferencesScreen({ navigation, language }) 
       setLoading(false)
     }
   }, [])
+
+  const handleEnableLiveLocation = async () => {
+    if (!userId) return
+    if (locStatus === 'denied' && !canAskAgain) {
+      await openDeviceSettings()
+      return
+    }
+    setSyncingLoc(true)
+    const res = await syncLiveLocation(userId, { prompt: true, force: true })
+    setSyncingLoc(false)
+    if (res.status === 'updated') {
+      setLocStatus('granted')
+      setLocUpdatedAt(res.updatedAt)
+      showAlert('Live location updated', 'You will now receive nearby event alerts based on where you are right now.')
+    } else if (res.status === 'denied') {
+      setLocStatus('denied')
+      setCanAskAgain(res.canAskAgain !== false)
+      showAlert('Location blocked', 'Please enable location access in your phone settings so Satkosha can match nearby events.')
+    } else if (res.status === 'services_off') {
+      showAlert('GPS is turned off', 'Please turn on Location Services on your phone and try again.')
+    } else if (res.message) {
+      showAlert('Could not update location', res.message)
+    }
+  }
 
   useEffect(() => {
     loadPrefs()
@@ -143,6 +182,44 @@ export default function NotificationPreferencesScreen({ navigation, language }) 
         </View>
       ) : (
         <ScrollView contentContainerStyle={styles.content}>
+          <View style={[styles.liveCard, locStatus === 'granted' ? styles.liveCardActive : styles.liveCardWarn]}>
+            <View style={styles.liveTop}>
+              <Ionicons
+                name={locStatus === 'granted' ? 'locate' : 'location-outline'}
+                size={20}
+                color={locStatus === 'granted' ? '#2E6B4F' : '#B85C2E'}
+              />
+              <Text style={styles.liveTitle}>
+                {locStatus === 'granted' ? 'Live Location Active' : 'Enable Live Location for Alerts'}
+              </Text>
+            </View>
+            <Text style={styles.liveDesc}>
+              Even if your home address is different, nearby event alerts use your actual current GPS location — so if you travel to another town or village, you still get alerts there.
+            </Text>
+            {locUpdatedAt ? (
+              <Text style={styles.liveMeta}>
+                Last synced: {new Date(locUpdatedAt).toLocaleString()}
+              </Text>
+            ) : null}
+            <TouchableOpacity
+              style={[styles.liveBtn, locStatus === 'granted' && styles.liveBtnRefresh]}
+              onPress={handleEnableLiveLocation}
+              disabled={syncingLoc}
+            >
+              {syncingLoc ? (
+                <ActivityIndicator size="small" color={locStatus === 'granted' ? '#2E6B4F' : '#FFF'} />
+              ) : (
+                <Text style={[styles.liveBtnText, locStatus === 'granted' && styles.liveBtnTextRefresh]}>
+                  {locStatus === 'denied' && !canAskAgain
+                    ? 'Open Phone Settings'
+                    : locStatus === 'granted'
+                      ? 'Refresh Live Location Now'
+                      : 'Allow Live Location'}
+                </Text>
+              )}
+            </TouchableOpacity>
+          </View>
+
           <Text style={styles.intro}>{t.eventAlertsIntro}</Text>
 
           {EVENT_TYPES.map((eventType) => {
@@ -176,6 +253,22 @@ const styles = StyleSheet.create({
   },
   headerTitle: { fontSize: 18, fontWeight: '700', color: '#2E2E2E' },
   content: { padding: 16, paddingBottom: 36 },
+  liveCard: {
+    borderRadius: 14, borderWidth: 1, padding: 14, marginBottom: 16,
+  },
+  liveCardActive: { backgroundColor: '#F3FAF6', borderColor: '#B8DEC8' },
+  liveCardWarn: { backgroundColor: '#FFF7EE', borderColor: '#E8D0B3' },
+  liveTop: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 6 },
+  liveTitle: { fontSize: 15, fontWeight: '700', color: '#2E2E2E' },
+  liveDesc: { fontSize: 12, color: '#5E5145', lineHeight: 18 },
+  liveMeta: { fontSize: 11, color: '#2E6B4F', fontWeight: '600', marginTop: 6 },
+  liveBtn: {
+    backgroundColor: '#B85C2E', borderRadius: 10, paddingVertical: 10,
+    alignItems: 'center', marginTop: 12,
+  },
+  liveBtnRefresh: { backgroundColor: '#FFF', borderWidth: 1, borderColor: '#2E6B4F' },
+  liveBtnText: { color: '#FFF', fontSize: 13, fontWeight: '700' },
+  liveBtnTextRefresh: { color: '#2E6B4F' },
   intro: { fontSize: 13, color: '#76685A', lineHeight: 20, marginBottom: 16 },
   row: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',

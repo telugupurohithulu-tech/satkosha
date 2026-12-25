@@ -24,7 +24,7 @@ export default function SignUpScreen({ navigation, language }) {
 
   const [surname, setSurname] = useState('')
   const [firstName, setFirstName] = useState('')
-  const [title, setTitle] = useState('Sharma')
+  const [title, setTitle] = useState('')
   const [showTitleModal, setShowTitleModal] = useState(false)
   const [designation, setDesignation] = useState('')
   const [gotra, setGotra] = useState('')
@@ -51,6 +51,10 @@ export default function SignUpScreen({ navigation, language }) {
     }
     if (firstName.trim().length > 15) {
       setFeedback({ type: 'error', text: 'Name (without surname/title) must be 15 letters or fewer.' })
+      return
+    }
+    if (!title) {
+      setFeedback({ type: 'error', text: 'Please select a title (Sharma, Shastry, or Acharya).' })
       return
     }
     if (!phone.trim()) {
@@ -192,8 +196,8 @@ export default function SignUpScreen({ navigation, language }) {
             />
             <Text style={styles.helperText}>{t.nameLimitHint}</Text>
 
-            {/* Title Dropdown: Sharma / Shastry / Acharya */}
-            <Text style={styles.label}>{t.title}</Text>
+            {/* Title Dropdown: Sharma / Shastry / Acharya (required) */}
+            <Text style={styles.label}>{t.title} *</Text>
             <TouchableOpacity
               style={styles.dropdown}
               onPress={() => setShowTitleModal(true)}

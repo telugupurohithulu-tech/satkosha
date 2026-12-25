@@ -38,7 +38,7 @@
       [
         "expo-location",
         {
-          "locationWhenInUsePermission": "Allow Satkosha to use your location to fill in the event address."
+          "locationWhenInUsePermission": "Allow Satkosha to use your live location to send you nearby event alerts wherever you currently are (even away from your home address)."
         }
       ],
       [

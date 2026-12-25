@@ -3,12 +3,13 @@ import { NavigationContainer } from '@react-navigation/native'
 import { createNativeStackNavigator } from '@react-navigation/native-stack'
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs'
 import { Ionicons } from '@expo/vector-icons'
-import { Platform, View, ActivityIndicator } from 'react-native'
+import { AppState, Platform, View, ActivityIndicator } from 'react-native'
 import AsyncStorage from '@react-native-async-storage/async-storage'
 
 // Import Supabase
 import { supabase } from '../lib/supabase'
 import { LANGUAGE_STORAGE_KEY, getStrings } from '../lib/i18n'
+import { syncLiveLocation } from '../lib/liveLocation'
 
 // Import Screens
 import LanguageScreen from '../screens/auth/LanguageScreen'
@@ -131,6 +132,7 @@ export default function AppNavigator() {
         setLoading(false)
         if (currentSession?.user) {
           syncProfileFromMetadata(currentSession.user)
+          syncLiveLocation(currentSession.user.id, { prompt: true })
         }
       })
       .catch((err) => {
@@ -145,12 +147,24 @@ export default function AppNavigator() {
       }
       if (event === 'SIGNED_IN' && nextSession?.user) {
         syncProfileFromMetadata(nextSession.user)
+        syncLiveLocation(nextSession.user.id, { prompt: true, force: true })
+      }
+    })
+
+    // Refresh live location whenever the user brings the app back to the foreground
+    const appStateSub = AppState.addEventListener('change', async (nextState) => {
+      if (nextState === 'active') {
+        const { data: { user } } = await supabase.auth.getUser()
+        if (user?.id) {
+          syncLiveLocation(user.id, { prompt: false })
+        }
       }
     })
 
     return () => {
       mounted = false
       subscription.unsubscribe()
+      appStateSub.remove()
     }
   }, [])
 

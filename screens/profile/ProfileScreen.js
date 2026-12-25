@@ -20,15 +20,7 @@ import { pickImage, uploadProfileMedia } from '../../lib/media'
 import { showAlert, showConfirm } from '../../lib/alert'
 
 const COLUMNS =
-  'id, full_name, surname, first_name, title, designation, avatar_url, gotra, address, phone, preferred_language, role, shakha, bio, languages, skills, experience_years, participation_count, is_verified, availability'
-
-const ROLES = [
-  { value: 'brahma', label: 'Brahma' },
-  { value: 'rutwik', label: 'Rutwik' },
-  { value: 'scholar', label: 'Scholar' },
-]
-
-const titleFor = (role) => ({ brahma: 'Brahma', rutwik: 'Rutwik', scholar: 'Vedic Scholar' }[role] || 'Purohit')
+  'id, full_name, surname, first_name, title, designation, avatar_url, gotra, address, phone, preferred_language, role, shakha, bio, languages, experience_years, is_verified, availability'
 
 const formatDisplayName = (p) => {
   if (!p) return 'Purohit'
@@ -55,9 +47,9 @@ export default function ProfileScreen({ navigation, language }) {
   const [activeTab, setActiveTab] = useState('feed') // 'feed' | 'about'
   const [uploadingAvatar, setUploadingAvatar] = useState(false)
 
-  // Feed + stats
-  const [feedItems, setFeedItems] = useState([])
-  const [postCount, setPostCount] = useState(0)
+  // Feed + events + stats
+  const [posts, setPosts] = useState([])
+  const [myEvents, setMyEvents] = useState([])
   const [followersCount, setFollowersCount] = useState(0)
   const [followingCount, setFollowingCount] = useState(0)
 
@@ -130,27 +122,8 @@ export default function ProfileScreen({ navigation, language }) {
       setProfile(profData || null)
       setFollowersCount(fCount || 0)
       setFollowingCount(ingCount || 0)
-
-      const postsList = (postsData || []).map((item) => ({
-        kind: 'post',
-        id: `post-${item.id}`,
-        rawId: item.id,
-        created_at: item.created_at,
-        body: item.body,
-        image_url: item.image_url,
-      }))
-      const eventsList = (eventsData || []).map((ev) => ({
-        kind: 'event',
-        id: `event-${ev.id}`,
-        rawId: ev.id,
-        created_at: ev.created_at || ev.event_date,
-        event: ev,
-      }))
-      const merged = [...postsList, ...eventsList].sort(
-        (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
-      )
-      setFeedItems(merged)
-      setPostCount(postsList.length + eventsList.length)
+      setPosts(postsData || [])
+      setMyEvents(eventsData || [])
 
       if (profData) {
         setForm({
@@ -288,6 +261,10 @@ export default function ProfileScreen({ navigation, language }) {
       showAlert('Name required', 'Please add your name.')
       return
     }
+    if (!form.title) {
+      showAlert('Title required', 'Please select Sharma, Shastry, or Acharya.')
+      return
+    }
     if (form.first_name.trim().length > 15) {
       showAlert('Name too long', 'Name (excluding surname and title) must be 15 letters or fewer.')
       return
@@ -364,7 +341,7 @@ export default function ProfileScreen({ navigation, language }) {
             label="Surname"
             value={form.surname}
             onChangeText={(v) => update('surname', v)}
-            placeholder="e.g. Kothapalli"
+            placeholder="Enter your surname"
           />
 
           <View style={styles.labelRow}>
@@ -383,7 +360,7 @@ export default function ProfileScreen({ navigation, language }) {
             Limit applies only to your name (apart from surname and title).
           </Text>
 
-          <Text style={styles.label}>Title (Sharma / Shastry / Acharya)</Text>
+          <Text style={styles.label}>Title (Sharma / Shastry / Acharya) *</Text>
           <TouchableOpacity style={styles.dropdown} onPress={() => setShowTitleModal(true)}>
             <Text style={form.title ? styles.dropdownText : styles.dropdownPlaceholder}>
               {TITLES.find((i) => i.value === form.title)?.label || 'Select title'}
@@ -398,25 +375,12 @@ export default function ProfileScreen({ navigation, language }) {
             placeholder="e.g. Veda Pandit, Smartha, Purohit"
           />
 
-          <Text style={styles.label}>Professional role</Text>
-          <View style={styles.options}>
-            {ROLES.map((option) => (
-              <Chip
-                key={option.value}
-                label={option.label}
-                active={form.role === option.value}
-                onPress={() => update('role', option.value)}
-              />
-            ))}
-          </View>
-
           <Field label="Shakha / tradition" value={form.shakha} onChangeText={(v) => update('shakha', v)} placeholder="e.g. Taittiriya Krishna Yajurveda" />
           <Field label="Gotra" value={form.gotra} onChangeText={(v) => update('gotra', v)} placeholder="e.g. Bharadwaja" />
           <Field label="Phone number" value={form.phone} onChangeText={(v) => update('phone', v)} placeholder="e.g. 9876543210" keyboardType="phone-pad" />
           <Field label="Address" value={form.address} onChangeText={(v) => update('address', v)} placeholder="Street, area, city, state" multiline />
           <Field label="About your practice" value={form.bio} onChangeText={(v) => update('bio', v)} placeholder="Describe the pujas, samskaras, and traditions you serve." multiline />
           <Field label="Languages" value={form.languages} onChangeText={(v) => update('languages', v)} placeholder="Sanskrit, Telugu, English" help="Separate languages with commas." />
-          <Field label="Ceremonies and specialties" value={form.skills} onChangeText={(v) => update('skills', v)} placeholder="Vivaham, Griha Pravesh, Upanayanam" help="Separate specialties with commas." />
           <Field label="Years of experience" value={form.experience_years} onChangeText={(v) => update('experience_years', v)} placeholder="e.g. 12" keyboardType="number-pad" />
 
           <Text style={styles.label}>Availability</Text>
@@ -513,17 +477,27 @@ export default function ProfileScreen({ navigation, language }) {
             {profile.is_verified ? <Ionicons name="checkmark-circle" size={19} color="#B85C2E" /> : null}
           </View>
 
-          <Text style={styles.designationText}>
-            {profile.designation || titleFor(profile.role)}
-          </Text>
-          {profile.shakha ? <Text style={styles.role}>{profile.shakha}</Text> : null}
+          {profile.designation ? (
+            <Text style={styles.designationText}>{profile.designation}</Text>
+          ) : null}
+          {profile.shakha || profile.experience_years > 0 ? (
+            <Text style={styles.role}>
+              {[
+                profile.shakha,
+                profile.experience_years > 0 ? `${profile.experience_years} yrs experience` : null,
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+            </Text>
+          ) : null}
 
           <Text style={profile.availability === 'available' ? styles.available : styles.unavailable}>
-            {profile.availability === 'available' ? '● Available for ceremonies' : '● Currently unavailable'}
+            {profile.availability === 'available' ? '● Available' : '● Currently unavailable'}
           </Text>
 
           <View style={styles.socialStats}>
-            <Stat value={postCount} label="Posts" />
+            <Stat value={posts.length} label="Posts" />
+            <Stat value={myEvents.length} label="Events" />
             <Stat value={followersCount} label="Followers" />
             <Stat value={followingCount} label="Following" />
           </View>
@@ -539,14 +513,22 @@ export default function ProfileScreen({ navigation, language }) {
           </View>
         </View>
 
-        {/* Sub Tabs: Feed | About & Settings */}
+        {/* Sub Tabs: Feed | My Posted Events | About */}
         <View style={styles.subTabs}>
           <TouchableOpacity
             style={[styles.subTab, activeTab === 'feed' && styles.subTabActive]}
             onPress={() => setActiveTab('feed')}
           >
             <Text style={[styles.subTabText, activeTab === 'feed' && styles.subTabTextActive]}>
-              Feed ({postCount})
+              Feed ({posts.length})
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[styles.subTab, activeTab === 'events' && styles.subTabActive]}
+            onPress={() => setActiveTab('events')}
+          >
+            <Text style={[styles.subTabText, activeTab === 'events' && styles.subTabTextActive]}>
+              My Events ({myEvents.length})
             </Text>
           </TouchableOpacity>
           <TouchableOpacity
@@ -554,7 +536,7 @@ export default function ProfileScreen({ navigation, language }) {
             onPress={() => setActiveTab('about')}
           >
             <Text style={[styles.subTabText, activeTab === 'about' && styles.subTabTextActive]}>
-              About & Settings
+              About
             </Text>
           </TouchableOpacity>
         </View>
@@ -601,61 +583,65 @@ export default function ProfileScreen({ navigation, language }) {
               </View>
             </View>
 
-            {/* Unified Feed: Posts + Posted Events */}
-            {feedItems.length === 0 ? (
+            {/* Personal Feed Posts Only */}
+            {posts.length === 0 ? (
               <View style={styles.section}>
-                <Text style={styles.muted}>No posts or events yet. Share your first update above!</Text>
+                <Text style={styles.muted}>No posts yet. Share your first update above!</Text>
               </View>
             ) : (
-              feedItems.map((item) => {
-                if (item.kind === 'event') {
-                  const ev = item.event
-                  return (
-                    <TouchableOpacity
-                      key={item.id}
-                      style={styles.feedCard}
-                      onPress={() => navigation.navigate('EventDetail', { event: ev })}
-                      activeOpacity={0.85}
-                    >
-                      <View style={styles.feedHeader}>
-                        <View style={styles.eventPill}>
-                          <Ionicons name="calendar-outline" size={13} color="#B85C2E" />
-                          <Text style={styles.eventPillText}>Posted Event</Text>
-                        </View>
-                        <Text style={styles.feedTime}>{timeAgo(item.created_at)}</Text>
-                      </View>
-                      <Text style={styles.eventFeedTitle}>{ev.title}</Text>
-                      <Text style={styles.eventFeedMeta}>
-                        {[ev.location_name, ev.shakha_required ? `Shakha: ${ev.shakha_required}` : null]
-                          .filter(Boolean)
-                          .join(' · ')}
-                      </Text>
-                      {ev.description ? (
-                        <Text style={styles.feedBody} numberOfLines={3}>{ev.description}</Text>
-                      ) : null}
-                      <Text style={styles.viewEventLink}>View Event Details →</Text>
-                    </TouchableOpacity>
-                  )
-                }
-
-                return (
-                  <View key={item.id} style={styles.feedCard}>
-                    <View style={styles.feedHeader}>
-                      <Text style={styles.feedAuthor}>{displayName}</Text>
-                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                        <Text style={styles.feedTime}>{timeAgo(item.created_at)}</Text>
-                        <TouchableOpacity onPress={() => handleDeletePost(item.rawId)}>
-                          <Ionicons name="trash-outline" size={16} color="#C0392B" />
-                        </TouchableOpacity>
-                      </View>
+              posts.map((item) => (
+                <View key={item.id} style={styles.feedCard}>
+                  <View style={styles.feedHeader}>
+                    <Text style={styles.feedAuthor}>{displayName}</Text>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                      <Text style={styles.feedTime}>{timeAgo(item.created_at)}</Text>
+                      <TouchableOpacity onPress={() => handleDeletePost(item.id)}>
+                        <Ionicons name="trash-outline" size={16} color="#C0392B" />
+                      </TouchableOpacity>
                     </View>
-                    {item.body ? <Text style={styles.feedBody}>{item.body}</Text> : null}
-                    {item.image_url ? (
-                      <Image source={{ uri: item.image_url }} style={styles.feedImage} />
-                    ) : null}
                   </View>
-                )
-              })
+                  {item.body ? <Text style={styles.feedBody}>{item.body}</Text> : null}
+                  {item.image_url ? (
+                    <Image source={{ uri: item.image_url }} style={styles.feedImage} />
+                  ) : null}
+                </View>
+              ))
+            )}
+          </>
+        ) : activeTab === 'events' ? (
+          <>
+            <Text style={styles.eventsTabTitle}>My Posted Events ({myEvents.length})</Text>
+            {myEvents.length === 0 ? (
+              <View style={styles.section}>
+                <Text style={styles.muted}>You haven't posted any events yet.</Text>
+              </View>
+            ) : (
+              myEvents.map((ev) => (
+                <TouchableOpacity
+                  key={ev.id}
+                  style={styles.feedCard}
+                  onPress={() => navigation.navigate('EventDetail', { event: ev })}
+                  activeOpacity={0.85}
+                >
+                  <View style={styles.feedHeader}>
+                    <View style={styles.eventPill}>
+                      <Ionicons name="calendar-outline" size={13} color="#B85C2E" />
+                      <Text style={styles.eventPillText}>{(ev.status || 'open').toUpperCase()}</Text>
+                    </View>
+                    <Text style={styles.feedTime}>{timeAgo(ev.created_at || ev.event_date)}</Text>
+                  </View>
+                  <Text style={styles.eventFeedTitle}>{ev.title}</Text>
+                  <Text style={styles.eventFeedMeta}>
+                    {[ev.location_name, ev.shakha_required ? `Shakha: ${ev.shakha_required}` : null]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </Text>
+                  {ev.description ? (
+                    <Text style={styles.feedBody} numberOfLines={2}>{ev.description}</Text>
+                  ) : null}
+                  <Text style={styles.viewEventLink}>Manage / View Event →</Text>
+                </TouchableOpacity>
+              ))
             )}
           </>
         ) : (
@@ -665,13 +651,6 @@ export default function ProfileScreen({ navigation, language }) {
                 <Text style={styles.body}>{profile.bio}</Text>
               </Section>
             ) : null}
-            <View style={styles.stats}>
-              <Stat value={profile.experience_years || 0} label="Years experience" />
-              <Stat value={profile.participation_count || 0} label="Ceremonies" />
-            </View>
-            <Section title="Ceremonies and specialties">
-              <Tags values={profile.skills} empty="Add the ceremonies and traditions you serve." />
-            </Section>
             <Section title="Languages">
               <Tags values={profile.languages} empty="Add the languages you speak." />
             </Section>
@@ -866,8 +845,9 @@ const styles = StyleSheet.create({
   subTabs: { flexDirection: 'row', backgroundColor: '#EDD9C0', borderRadius: 10, padding: 4, marginTop: 14, marginBottom: 14 },
   subTab: { flex: 1, paddingVertical: 8, alignItems: 'center', borderRadius: 8 },
   subTabActive: { backgroundColor: '#FFF' },
-  subTabText: { fontSize: 13, fontWeight: '600', color: '#76685A' },
+  subTabText: { fontSize: 12, fontWeight: '600', color: '#76685A' },
   subTabTextActive: { color: '#B85C2E', fontWeight: '700' },
+  eventsTabTitle: { fontSize: 15, fontWeight: '700', color: '#2E2E2E', marginBottom: 10 },
   composerCard: { backgroundColor: '#FFF', borderColor: '#E8D5BC', borderRadius: 14, borderWidth: 1, padding: 14, marginBottom: 14 },
   composerInput: { color: '#2E2E2E', fontSize: 14, minHeight: 60, textAlignVertical: 'top' },
   previewImgWrap: { position: 'relative', marginTop: 10 },
