@@ -4,11 +4,15 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack'
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs'
 import { Ionicons } from '@expo/vector-icons'
 import { Platform, View, ActivityIndicator } from 'react-native'
+import AsyncStorage from '@react-native-async-storage/async-storage'
 
 // Import Supabase
-import { supabase } from '../lib/supabase' // Make sure this path is correct for your project!
+import { supabase } from '../lib/supabase'
+import { LANGUAGE_STORAGE_KEY } from '../lib/i18n'
 
 // Import Screens
+import LanguageScreen from '../screens/auth/LanguageScreen'
+import SignUpScreen from '../screens/auth/SignUpScreen'
 import LoginScreen from '../screens/auth/LoginScreen'
 import HomeScreen from '../screens/HomeScreen'
 import CommunityScreen from '../screens/community/CommunityScreen'
@@ -57,27 +61,76 @@ function MainTabs() {
   )
 }
 
+async function syncProfileFromMetadata(user) {
+  if (!user?.id) return
+  const meta = user.user_metadata || {}
+  if (!meta.surname && !meta.first_name && !meta.full_name) return
+
+  const { data: existing } = await supabase
+    .from('profiles')
+    .select('id')
+    .eq('id', user.id)
+    .maybeSingle()
+
+  if (existing) return
+
+  await supabase.from('profiles').upsert(
+    {
+      id: user.id,
+      role: 'rutwik',
+      full_name: meta.full_name || [meta.surname, meta.first_name, meta.title].filter(Boolean).join(' ') || user.email?.split('@')[0] || 'Scholar',
+      surname: meta.surname || null,
+      first_name: meta.first_name || null,
+      title: meta.title || null,
+      gotra: meta.gotra || null,
+      phone: meta.phone || null,
+      address: meta.address || null,
+      preferred_language: meta.preferred_language || 'en',
+    },
+    { onConflict: 'id' }
+  )
+}
+
 export default function AppNavigator() {
   const [session, setSession] = useState(null)
+  const [language, setLanguage] = useState(null) // null = not picked yet (first install)
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
-    // 1. Check if user is already logged in when app opens
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      setSession(session)
+    let mounted = true
+
+    Promise.all([
+      supabase.auth.getSession(),
+      AsyncStorage.getItem(LANGUAGE_STORAGE_KEY),
+    ]).then(([{ data: { session: currentSession } }, savedLang]) => {
+      if (!mounted) return
+      setSession(currentSession)
+      setLanguage(savedLang || null)
       setLoading(false)
+      if (currentSession?.user) {
+        syncProfileFromMetadata(currentSession.user)
+      }
     })
 
-    // 2. Listen for login/logout/signup events
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
-      setSession(session)
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, nextSession) => {
+      setSession(nextSession)
+      if (event === 'SIGNED_IN' && nextSession?.user) {
+        syncProfileFromMetadata(nextSession.user)
+      }
     })
 
-    // Cleanup subscription
-    return () => subscription.unsubscribe()
+    return () => {
+      mounted = false
+      subscription.unsubscribe()
+    }
   }, [])
 
-  // Show a loading spinner while checking the user session
+  const handleSelectLanguage = async (langCode) => {
+    setLanguage(langCode)
+    await AsyncStorage.setItem(LANGUAGE_STORAGE_KEY, langCode)
+  }
+
+  // Show a loading spinner while checking session and saved language
   if (loading) {
     return (
       <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: '#F7F1E8' }}>
@@ -88,10 +141,28 @@ export default function AppNavigator() {
 
   return (
     <NavigationContainer>
-      <Stack.Navigator screenOptions={{ headerShown: false }}>
-        {/* CONDITIONAL ROUTING: If no session, show Login. If session exists, show Main App! */}
+      <Stack.Navigator
+        screenOptions={{ headerShown: false }}
+        initialRouteName={!language ? 'Language' : 'Login'}
+      >
         {!session ? (
-          <Stack.Screen name="Login" component={LoginScreen} />
+          <>
+            <Stack.Screen name="Language">
+              {(props) => (
+                <LanguageScreen
+                  {...props}
+                  currentLanguage={language}
+                  onSelectLanguage={handleSelectLanguage}
+                />
+              )}
+            </Stack.Screen>
+            <Stack.Screen name="SignUp">
+              {(props) => <SignUpScreen {...props} language={language || 'en'} />}
+            </Stack.Screen>
+            <Stack.Screen name="Login">
+              {(props) => <LoginScreen {...props} language={language || 'en'} />}
+            </Stack.Screen>
+          </>
         ) : (
           <>
             <Stack.Screen name="Main" component={MainTabs} />

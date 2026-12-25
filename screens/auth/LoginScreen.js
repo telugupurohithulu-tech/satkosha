@@ -7,11 +7,12 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { Ionicons } from '@expo/vector-icons'
 import { supabase } from '../../lib/supabase'
+import { getLanguageLabel, getStrings } from '../../lib/i18n'
 
-export default function LoginScreen() {
+export default function LoginScreen({ navigation, language }) {
+  const t = getStrings(language)
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
-  const [isSignUp, setIsSignUp] = useState(false)
   const [loading, setLoading] = useState(false)
   const [showPassword, setShowPassword] = useState(false)
 
@@ -22,14 +23,8 @@ export default function LoginScreen() {
     }
     setLoading(true)
     try {
-      if (isSignUp) {
-        const { error } = await supabase.auth.signUp({ email, password })
-        if (error) throw error
-        Alert.alert('Success', 'Check your email to confirm your account!')
-      } else {
-        const { error } = await supabase.auth.signInWithPassword({ email, password })
-        if (error) throw error
-      }
+      const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password })
+      if (error) throw error
     } catch (error) {
       Alert.alert('Error', error.message)
     } finally {
@@ -49,6 +44,16 @@ export default function LoginScreen() {
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
         >
+          <View style={styles.langRow}>
+            <TouchableOpacity
+              style={styles.langPill}
+              onPress={() => navigation.navigate('Language', { mode: 'change' })}
+            >
+              <Ionicons name="language-outline" size={16} color="#B85C2E" />
+              <Text style={styles.langPillText}>{getLanguageLabel(language)}</Text>
+            </TouchableOpacity>
+          </View>
+
           {/* Logo / Brand */}
           <View style={styles.brandSection}>
             <View style={styles.logoCircle}>
@@ -61,17 +66,15 @@ export default function LoginScreen() {
 
           {/* Card */}
           <View style={styles.card}>
-            <Text style={styles.cardTitle}>{isSignUp ? 'Create Account' : 'Welcome Back'}</Text>
-            <Text style={styles.cardSub}>
-              {isSignUp ? 'Join the Vedic scholar community' : 'Sign in to continue'}
-            </Text>
+            <Text style={styles.cardTitle}>{t.welcomeBack}</Text>
+            <Text style={styles.cardSub}>{t.signInSub}</Text>
 
             {/* Email */}
-            <Text style={styles.label}>Email</Text>
+            <Text style={styles.label}>{t.email}</Text>
             <View style={styles.inputBox}>
               <Ionicons name="mail-outline" size={18} color="#999" style={styles.inputIcon} />
               <TextInput
-                placeholder="your@email.com"
+                placeholder={t.emailPlaceholder}
                 placeholderTextColor="#BBB"
                 style={styles.input}
                 value={email}
@@ -83,11 +86,11 @@ export default function LoginScreen() {
             </View>
 
             {/* Password */}
-            <Text style={styles.label}>Password</Text>
+            <Text style={styles.label}>{t.password}</Text>
             <View style={styles.inputBox}>
               <Ionicons name="lock-closed-outline" size={18} color="#999" style={styles.inputIcon} />
               <TextInput
-                placeholder="Enter password"
+                placeholder={t.passwordPlaceholder}
                 placeholderTextColor="#BBB"
                 style={styles.input}
                 value={password}
@@ -111,20 +114,18 @@ export default function LoginScreen() {
               disabled={loading}
             >
               <Text style={styles.authBtnText}>
-                {loading ? 'Please wait...' : isSignUp ? 'Create Account' : 'Sign In'}
+                {loading ? t.pleaseWait : t.signIn}
               </Text>
             </TouchableOpacity>
 
-            {/* Toggle Sign In / Sign Up */}
+            {/* Go to Sign Up page */}
             <TouchableOpacity
               style={styles.toggleBtn}
-              onPress={() => setIsSignUp(!isSignUp)}
+              onPress={() => navigation.navigate('SignUp')}
             >
               <Text style={styles.toggleText}>
-                {isSignUp ? 'Already have an account? ' : "Don't have an account? "}
-                <Text style={styles.toggleLink}>
-                  {isSignUp ? 'Sign In' : 'Sign Up'}
-                </Text>
+                {t.dontHaveAccount}
+                <Text style={styles.toggleLink}>{t.signUp}</Text>
               </Text>
             </TouchableOpacity>
           </View>
@@ -143,10 +144,27 @@ const styles = StyleSheet.create({
   container: {
     flexGrow: 1,
     paddingHorizontal: 24,
-    paddingTop: 40,
+    paddingTop: 16,
     paddingBottom: 40,
     alignItems: 'center',
   },
+  langRow: {
+    width: '100%',
+    alignItems: 'flex-end',
+    marginBottom: 12,
+  },
+  langPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: '#FFF',
+    borderWidth: 1,
+    borderColor: '#E8D5BC',
+    borderRadius: 20,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+  },
+  langPillText: { fontSize: 13, fontWeight: '600', color: '#2E2E2E' },
   brandSection: { alignItems: 'center', marginBottom: 36 },
   logoCircle: {
     width: 80,
